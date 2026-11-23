@@ -10,6 +10,7 @@ import { EDITABLE_OFFICE_EXTS, OfficeEditorModal, InlineOfficeViewer } from '../
 import SignaturePad from '../../components/SignaturePad'
 import { useAuthStore } from '../../store/auth'
 import { apiErrorMessage } from '../../lib/apiError'
+import AffiliationPicker from '../../components/AffiliationPicker'
 
 const GOAL_STATUSES  = ['active','completed','paused']
 const PHONE_TYPES = ['Mobile', 'Work', 'Home', 'Other']
@@ -3000,30 +3001,12 @@ export default function ClientDetail() {
                       </div>
                       <div className="fgroup" style={{ marginBottom: 14 }}>
                         <label className="flabel">Affiliations</label>
-                        {(affiliationConfigs as any[]).length === 0 ? (
-                          <div style={{ fontSize: 12, color: 'var(--muted)', paddingTop: 6 }}>
-                            {isOwner ? 'None set up yet — add them in Settings → Affiliation.' : 'None set up yet — ask the workspace owner to add them in Settings.'}
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
-                            {(affiliationConfigs as any[]).map((a: any) => {
-                              const selected: number[] = (ef as any).affiliations || []
-                              const on = selected.includes(a.id)
-                              return (
-                                <button key={a.id} type="button"
-                                  onClick={() => setEditForm((f: any) => {
-                                    const cur: number[] = f.affiliations || []
-                                    return { ...f, affiliations: on ? cur.filter(x => x !== a.id) : [...cur, a.id] }
-                                  })}
-                                  style={{
-                                    fontSize: 12, fontWeight: 600, padding: '4px 12px', borderRadius: 14, cursor: 'pointer',
-                                    background: on ? a.color + '22' : 'transparent', color: on ? a.color : 'var(--muted)',
-                                    border: `1px solid ${on ? a.color : 'var(--border)'}`,
-                                  }}>{on ? '✓ ' : ''}{a.name}</button>
-                              )
-                            })}
-                          </div>
-                        )}
+                        <AffiliationPicker
+                          options={affiliationConfigs as any[]}
+                          value={(ef as any).affiliations || []}
+                          onChange={ids => setEditForm((f: any) => ({ ...f, affiliations: ids }))}
+                          emptyHint={isOwner ? 'None set up yet — add them in Settings → Affiliation.' : 'None set up yet — ask the workspace owner to add them in Settings.'}
+                        />
                       </div>
                     </div>
                     {(() => {

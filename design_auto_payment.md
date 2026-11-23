@@ -2,18 +2,27 @@
 
 **Status:** in review. One-time payment groundwork **done** (P1–P8 + payment notifications,
 2026-11-15 to 11-18, see `one-time-pay.md`); auto-pay itself not built yet.
-**Owner:** CoachOS. **Date:** 2026-11-10, revised 2026-11-15 and 2026-11-18 (error logging + email options).
+**Owner:** CoachOS. **Date:** 2026-11-10, revised 2026-11-15, 2026-11-18 (error logging + email
+options) and **2026-11-19** (all open decisions answered except D10/Q2, which are deferred;
+Stripe Connect is Phase A; implementation plan in §12; question-and-answer list for review with
+workspace owners in §15).
 
 **Scope (revised 2026-11-15):** auto-pay is a switch in **New Invoice → Monthly Subscription →
 Subscription Settings**, **off by default**. One-time invoices keep today's pay link only.
 
 A client saves a card **once** in the workspace's own Stripe account, normally while paying the
-first subscription invoice. From then on, CoachOS charges each period's invoice automatically on
-its due date. Failures fall back to the existing email pay link.
+first subscription invoice. From then on, each period's invoice is emailed **3 days before** its
+due date (that email is the notice) and the card is charged automatically **on the due date**.
+Failures fall back to the existing email pay link, and the client and owner are emailed.
 
-The design keeps the existing **bring-your-own-Stripe-keys** model (CLAUDE.md §3): each
-workspace pastes its own Stripe keys, money goes straight to the coach's Stripe balance,
-and CoachOS never holds funds or card numbers.
+**The card is never stored in CoachOS.** It lives in the **workspace owner's Stripe account**;
+CoachOS keeps only Stripe's reference IDs plus brand/last 4 for display (§2).
+
+**How CoachOS talks to each owner's Stripe account (decided 2026-11-19, D7):** move from
+today's pasted keys to **Stripe Connect** (§2a) as **Phase A, before auto-pay** — Stripe's model
+for a software platform that helps businesses take payments. Money still goes straight to the
+owner's own Stripe account and CoachOS never holds funds; what changes is that CoachOS stops
+collecting owners' secret keys. Until Phase A ships, today's pasted-key flow (§1) keeps working.
 
 ---
 
@@ -53,10 +62,10 @@ check.
 | P10 | `charge.refunded` relies on the **charge** carrying `invoice_id` metadata | Verify in test mode that metadata set via `payment_intent_data.metadata` appears on the charge event; if not, look up the PaymentIntent | Covered by the local test plan (§14). Auto-pay PaymentIntents set the same metadata |
 | P11 | `issue_refund` and the refund webhook save the whole invoice from a copy read earlier, without the lock | A refund at the same moment as a payment (now likelier: auto-pay charges run unattended) could overwrite `amount_paid` | Same row lock as P2 → **T1.29** |
 
-What is already right and stays as it is: per-workspace keys encrypted at rest, signature check
-with the workspace's own webhook secret, metadata ↔ workspace cross-check, the signed pay token
-with a server-side status check, refunds deduped on `stripe_refund_ids`, Stripe-hosted card entry
-(no card data touches CoachOS).
+What is already right and stays as it is: the metadata ↔ workspace cross-check, the signed pay
+token with a server-side status check, refunds deduped on `stripe_refund_ids`, Stripe-hosted card
+entry (no card data touches CoachOS). Per-workspace encrypted keys and per-workspace webhook
+secrets are correct for today's model and are **replaced** by Stripe Connect in Phase A (§2a).
 
 ---
 
@@ -74,10 +83,10 @@ Client types card ──► Stripe-hosted page (CoachOS never sees the number)
               ┌───────────────▼──────────────────────────┐
               │ COACHOS DB — ClientPaymentMethod row     │
               │ stripe_customer_id = cus_ABC123          │
-              │ stripe_payment_method_id = pm_XYZ789     │  ← useless without the workspace's
-              │ brand/last4/exp for display, consent log │    secret key, and only in that account
-              └──────────────────────────────────────────┘
-Due date → CoachOS: "charge cus_ABC123/pm_XYZ789 $300" (workspace key) → money → coach's Stripe
+              │ stripe_payment_method_id = pm_XYZ789     │  ← only usable inside that owner's
+              │ brand/last4/exp for display, consent log │    Stripe account, by CoachOS's key
+              └──────────────────────────────────────────┘    with the owner's permission
+Due date → CoachOS: "charge cus_ABC123/pm_XYZ789 $300 on acct_OWNER" → money → owner's Stripe
 ```
 
 - **CoachOS stores no card numbers**, so its PCI scope stays SAQ-A, as today.
@@ -86,35 +95,103 @@ Due date → CoachOS: "charge cus_ABC123/pm_XYZ789 $300" (workspace key) → mon
 
 ---
 
+## 2a. Connecting each workspace's Stripe account — Stripe Connect (Phase A, decided 2026-11-19)
+
+**Why:** today each owner pastes their own **secret key** and **webhook secret**, and CoachOS stores
+every owner's live key (Fernet-encrypted). A leak of the database plus `FIELD_ENCRYPTION_KEY`
+would expose every owner's account, and auto-pay makes those keys more valuable (they can charge
+saved cards unattended). Stripe's guidance for platforms is to connect accounts through **Stripe
+Connect** instead of collecting users' secret keys; Stripe has required secure methods (OAuth,
+restricted keys, Connect) for its plugin marketplace since Sept 2024. Bonsai, the closest
+comparable product, lets users **link** their Stripe account rather than paste keys.
+
+**Model:** connected accounts with their **own full Stripe Dashboard** (Standard accounts),
+**direct charges**, connected through **Stripe's OAuth "Connect" page** (Q10): the owner logs into
+Stripe on Stripe's own page and either **picks their existing Stripe account** (e.g. LMT keeps its
+payment history and customers in one place) or **creates a new one** there. Stripe still supports
+OAuth for "an application that needs access to an existing account so you can provide services
+to your users" (CoachOS's case), although it recommends its newer Connect Onboarding for
+brand-new accounts and calls OAuth "not recommended for new platforms". OAuth works with
+Accounts **v1** only. **Before building, confirm with Stripe support that this fits CoachOS**
+(TA.1). Limit: an account already controlled by another platform can't be connected.
+
+| | Today (pasted keys) | Stripe Connect |
+|---|---|---|
+| Stripe secrets CoachOS holds | Every owner's secret key + webhook secret (encrypted, in the DB) | **Only CoachOS's own platform keys**, in server env (`backend/.env` now; AWS Secrets Manager/SSM later). Never in the DB or git. See "CoachOS platform keys" below |
+| Per workspace in the DB | Encrypted keys | `acct_…` + status (charges enabled, details submitted, test/live) — **not secret** |
+| Owner setup | Paste key, add webhook endpoint in Stripe, paste `whsec_` (Step 2) | Click **Connect with Stripe** → Stripe's own sign-up/sign-in page → back to CoachOS |
+| Where money goes | Owner's Stripe balance | **Same** — direct charges on the owner's account |
+| Stripe fees, refunds, disputes | Owner's account | **Same** (owner pays Stripe's card fee from each payment) |
+| Webhooks | One endpoint + secret **per workspace** | **One** Connect endpoint for all; each event's `account` field → workspace. No more "wrong webhook secret" problems (P6/P7 kinds) |
+| Saved cards (auto-pay) | Customer + card in the owner's account | **Same** |
+| Cost to CoachOS | None | **None** (Q11, checked 2026-11-19): when Stripe handles pricing for the owners (they pay Stripe's card fees directly, as today) the platform pays **no Connect fees** — nothing per account, payout or month. The paid model ($2 per active account/month + payout fees) only applies if CoachOS set its own prices. Optional later: a CoachOS platform fee per payment |
+
+**Owner flow:** Settings → Integrations → **Connect with Stripe** (workspace owner only) →
+Stripe's OAuth page: log in, pick the existing account or create one, click **Connect** → back to
+CoachOS's callback, which exchanges the one-time code (valid 5 minutes, single use) for the
+owner's `acct_…` → tile shows **Connected · Payments enabled**, or **Stripe needs more
+information** with a link to finish in Stripe. The request carries a signed `state` (workspace +
+owner + expiry) so a callback can't be replayed into another workspace. **Disconnect** calls
+Stripe's deauthorize; the owner can also revoke CoachOS from their own Stripe Dashboard
+(`account.application.deauthorized` → auto-pay paused).
+
+**CoachOS platform keys** (CoachOS's own Stripe account — the same one dj-stripe already uses to
+bill workspaces, so no new Stripe account is needed):
+
+| Setting (`backend/.env`) | What | Local | Prod |
+|---|---|---|---|
+| `STRIPE_TEST_SECRET_KEY` / `STRIPE_LIVE_SECRET_KEY` | CoachOS's secret key (already exists, dj-stripe) — also used for Connect calls | test key (`sk_test_…`) | live key (`sk_live_…`); test key during the prod trial |
+| `STRIPE_LIVE_MODE` | Which of the two above is used (already exists) | `False` | `True` once live |
+| **`STRIPE_CONNECT_CLIENT_ID`** (new) | Platform OAuth client ID (`ca_…`), from Stripe Dashboard → Connect → Settings (test and live values differ) | test `ca_…` | live `ca_…` |
+| **`STRIPE_CONNECT_WEBHOOK_SECRET`** (new) | Signing secret of the **one** Connect webhook endpoint (`whsec_…`) | from `stripe listen --forward-connect-to …` | from the prod endpoint in the Stripe Dashboard |
+
+Never commit them: `backend/.env` is not in git; prod values go only into the EC2 `backend/.env`.
+
+**Charging:** the pay page, refunds and auto-pay charges call Stripe with CoachOS's platform key
+**as the owner's account** (`Stripe-Account: acct_…`). One helper decides which account to use, so
+the rest of the payment code doesn't care which model a workspace is on.
+
+**Migration of existing workspaces:** both models run side by side. A workspace on pasted keys keeps
+working until its owner clicks **Connect with Stripe**; then its stored keys are deleted. If the
+owner connects the **same** Stripe account (`acct_…` already recorded since P6), customers,
+payments and history stay where they are.
+
+**Q10/Q11 answered 2026-11-19** (above). Remaining check: Stripe support confirms the OAuth
+setup (TA.1). **CLAUDE.md §3** ("bring your own keys is the required pattern") is updated when Phase A
+ships: the rule becomes "money only ever goes to the owner's own Stripe account; CoachOS never
+holds funds or owners' secret keys".
+
+---
+
 ## 3. Decisions
 
-Defaults are recommended; confirm before building.
-
-| # | Decision | Recommended default | Status |
+| # | Decision | Outcome | Status |
 |---|---|---|---|
-| D1 | When to charge | On the **due date** (= the billing day) | ☐ confirm |
-| D2 | Heads-up before charging | The subscription invoice email **is** the notice ("This invoice will be charged automatically to Visa •••• 4242 on {due date}"). See D9 for how early it goes out. | ☐ confirm |
+| D1 | When to charge | On the **due date** (= the billing day) | ✅ decided 2026-11-19 |
+| D2 | Notice before charging | The subscription invoice email **is** the notice, sent **3 days before** the charge: "This invoice will be charged automatically to Visa •••• 4242 on {due date}" (D9) | ✅ decided 2026-11-19 |
 | D3 | Scope | **Subscription invoices only.** Switch "Charge automatically with the client's saved card" in Subscription Settings, **off by default**. Every generated period copies it. One-time invoices: not in scope. | ✅ decided 2026-11-15 |
-| D8 | How the client saves the card | While paying the **first** invoice of an auto-pay subscription: the pay page saves the card for future periods (`setup_future_usage`), with the consent text shown. Fallback: a separate "Set up auto-pay" link (no charge) when the first invoice is already paid or paid offline. | ☐ confirm |
-| D9 | Invoice email timing for auto-pay subscriptions | Today the next invoice is generated and emailed **on its due date** (`next_invoice_date` = due date), so the notice and the charge happen the same day. Option A: keep that, charge a few hours after the email. Option B: generate auto-pay periods **3 days early** so the client gets notice before the charge. | ☐ open |
-| D4 | Retry policy | See §7 (classify the decline; temporary failures retry on days 3, 7, 14) | ☐ confirm |
-| D5 | Who can enable it on an invoice / request it from clients | Workspace owner, plus users with Invoices **edit** rights (`TabPermission`) | ☐ confirm |
-| D6 | Payment types | Cards only in Phase 1. US bank debit (ACH, `us_bank_account`) later. | ☐ confirm |
-| D7 | Integration model | Charge the saved card directly with off-session PaymentIntents (no Stripe Billing fee). Stripe Connect is a separate, later project. | ☐ confirm |
+| D4 | Failed charge | Classify the decline; temporary failures retry on days 3, 7, 14 (§7). **Email the client and the workspace owner** (§7.2) | ✅ decided 2026-11-19 |
+| D5 | Who can switch auto-pay on, send a setup link, Charge now or remove a card (staff side) | **Workspace owner only**. Coaches can see auto-pay status for their own clients, not act on it | ✅ decided 2026-11-19 |
+| D6 | Payment types | **Cards only** in Phase 1. US bank debit (ACH) later. Same as Bonsai: its auto-pay ("subscription invoices") accepts only credit/debit cards via Stripe or Bonsai Payments; ACH/PayPal only on invoices paid by hand | ✅ decided 2026-11-19 |
+| D7 | How CoachOS connects to owners' Stripe accounts | **Stripe Connect** (owners keep their full Stripe Dashboard, direct charges, OAuth so existing accounts can be linked) as **Phase A before auto-pay** (§2a). Saved cards are charged with off-session PaymentIntents (no Stripe Billing fee) | ✅ decided 2026-11-19 |
+| D8 | How the client saves the card | While paying the **first** invoice: Stripe's page saves the card for later (`setup_future_usage=off_session`, 3-D Secure done then), with the consent text. Fallback: a "Set up auto-pay" link that saves without charging (Checkout `mode=setup`) when the first invoice is already paid or paid offline. Same as Bonsai (save on first payment; magic-link confirm; card updated from the latest invoice) | ✅ decided 2026-11-19 |
+| D9 | Invoice timing for auto-pay subscriptions | Auto-pay periods are generated and emailed **3 days before** the due date (`next_invoice_date` = due date − 3 days for auto-charge subscriptions); the charge runs on the due date | ✅ decided 2026-11-19 |
+| D10 | Subscription price change | **Increase:** the client must re-confirm before the next automatic charge (email with a one-click confirm link, sent with the 3-day notice). Not confirmed by the due date → that invoice isn't charged; it falls back to the normal pay link and the owner is told. **Decrease:** no confirmation; the 3-day notice shows the new amount. (Bonsai also requires re-confirmation when the amount changes) | ⏸ deferred 2026-11-19 — leave for now. Until decided, Phase 1 charges the current balance; §4.8, E21, F10 and T1.12a are on hold |
 
 ---
 
 ## 4. End-to-end flows
 
-### 4.1 Workspace owner: one-time setup (~5 min)
-1. Stripe Dashboard → Developers → Webhooks → open the existing CoachOS endpoint →
-   **Add events**:
-   - `payment_intent.succeeded`
-   - `payment_intent.payment_failed`
-   - `setup_intent.succeeded`
-   - `payment_method.detached`
-2. CoachOS → Settings → Integrations → Stripe → **Auto-pay: On**. The key was already verified with Stripe when it was
-   saved (P6); this screen shows the Stripe account ID and the event checklist.
+### 4.1 Workspace owner: one-time setup (~2 min)
+1. **Connect Stripe** (Phase A, §2a): Settings → Integrations → **Connect with Stripe** → finish
+   Stripe's page → back in CoachOS the tile shows **Connected · Payments enabled**. No keys, no
+   webhook setup for the owner — CoachOS's one Connect webhook already receives every event.
+2. Settings → Integrations → Stripe → **Auto-pay: On**.
+
+(While a workspace is still on pasted keys, before Phase A: the owner must also add the events
+`payment_intent.succeeded`, `payment_intent.payment_failed`, `setup_intent.succeeded`,
+`payment_method.detached` to their webhook endpoint. Auto-pay is planned only after Phase A, so
+this path shouldn't be needed.)
 
 ### 4.2 Owner turns on auto-pay for a subscription (~1 min)
 Invoices → New Invoice → **Monthly Subscription** → Subscription Settings:
@@ -125,8 +202,8 @@ Invoices → New Invoice → **Monthly Subscription** → Subscription Settings:
     ↳ "Sarah has no saved card yet. Her first invoice email will ask her to pay
        and save her card. Later months are charged on the 1st."      (hint)
 ```
-- The switch is greyed out, with a link to Settings, when the workspace has no Stripe keys or
-  auto-pay is off in Settings.
+- **Workspace owner only** (D5). The switch is greyed out, with a link to Settings, when Stripe
+  isn't connected or auto-pay is off in Settings.
 - It needs "Automatically send…" on (auto-pay without generated invoices makes no sense).
 - It can also be switched on or off later on an existing subscription (Invoice detail), which
   updates the series anchor so the next period inherits it.
@@ -142,13 +219,18 @@ invoice belongs to an auto-pay subscription → Checkout with `customer=cus_…`
 *"By paying, you authorize {Workspace} to charge this card automatically each month for this
 subscription until you cancel."* → client pays → card saved → **Visa •••• 4242, exp 12/28**.
 
-**Fallback:** a separate "Set up auto-pay" link (Checkout `mode="setup"`, no charge) for when
-the current invoice is already paid, paid offline, or the card needs replacing. It's sent from
-the client's page or in the failure emails.
+**Fallback (Q5, recommended):** a "Set up auto-pay" link (Checkout `mode="setup"`, no charge).
+- **Automatic:** while the client has no saved card, **every invoice email of that subscription
+  includes the "Set up auto-pay" link** — no separate reminder emails.
+- **Manual:** the owner's **Send setup link** button (client page / Auto-pay tab) resends it any
+  time (E1).
+- Also in the failure emails, and for replacing a card.
 
 ### 4.4 Each later period is charged automatically
 `dispatch_subscription_invoices` generates the next period's invoice (copying `auto_charge`)
-and emails it with the auto-pay wording (D2/D9). Then:
+**3 days before its due date** (D9) and emails it with the auto-pay wording (D2): "will be
+charged automatically to Visa •••• 4242 on {due date}". If the amount went **up** since the
+client last agreed, the email asks them to confirm instead (D10, §4.8). Then:
 - **Due date, 09:00 workspace time:** the hourly job charges the card → succeeded →
   `Payment` + **Paid** + the existing receipt email.
 - No saved card yet → nothing is charged; the invoice behaves like today (pay link) and shows
@@ -167,12 +249,17 @@ Client pays + saves card on Stripe's page
   │       3. read session.payment_intent → payment_method (pm_…) + customer (cus_…)
   │       4. stripe.PaymentMethod.retrieve → brand, last4, exp
   │       5. ClientPaymentMethod: status=active, consent text/time/IP saved
-  │       6. emails E2: client "Auto-pay is on", owner + coach "Sarah turned on auto-pay"
+  │       6. emails E2: client "Auto-pay is on", owner "Sarah turned on auto-pay"
   │
   ├─► Fallback setup link: checkout.session.completed (mode=setup) → same steps 3–6, no Payment
   │
   └─► Later: payment_method.detached / card replaced → status updated (E11/E12)
 ```
+
+With Stripe Connect (Phase A) these events arrive on CoachOS's **single Connect webhook**
+(`/api/invoices/stripe-connect-webhook/`); the event's `account` field identifies the workspace,
+and `metadata.workspace_id` must match it. Before Phase A they arrive on the per-workspace URL
+shown above.
 
 Where the owner sees it: the invoice (**Auto-pay: Visa •••• 4242**), the client page (auto-pay
 card), the Auto-pay tab (§8.1), and the E2 email. The **success page** the client lands on is
@@ -185,10 +272,27 @@ directly.
 See §7: classify the decline, then retry or ask the client, then email the client the pay
 link and alert the owner.
 
-### 4.7 Client manages or cancels auto-pay
-Client portal → **Payment method**: replace the card or turn off auto-pay (detaches the card
-in Stripe). The owner can remove it from the client's page too. Removing always stops future
-charges immediately.
+### 4.7 Auto-pay turned off (Q6)
+Either way, **both the client and the workspace owner are emailed** (E12), future charges stop
+immediately and pending retries are cancelled. Future invoices are emailed with the normal pay
+link.
+
+| Who turns it off | Saved card (decided 2026-11-19) |
+|---|---|
+| **Client** (portal → Payment method → Turn off auto-pay, or the link in any auto-pay email) | **Removed from Stripe** (detached) — they withdrew consent |
+| **Workspace owner** (subscription switch off, or Remove on the client page) | **Kept** in the owner's Stripe account but not charged. Turning auto-pay back on needs the client to **confirm again** (one-click link), because consent was tied to auto-pay being on |
+
+The client can also **replace** the card in the portal. Pausing auto-pay (instead of turning it
+off) is **deferred** (Q2).
+
+### 4.8 Subscription price change (D10 — deferred, design kept for later)
+When the owner changes a subscription's amount:
+- **Increase:** the next 3-day notice (E3) becomes a **"Please confirm the new amount"** email
+  (E21) with a one-click confirm link (signed token, same rules as the setup link). Confirming
+  records the new consented amount. If not confirmed by the due date, the invoice is **not**
+  charged: it stays open with the normal pay link, and the owner is emailed.
+- **Decrease:** no confirmation; the notice shows the new amount and the charge goes ahead.
+- The consented amount is stored per subscription (§5.2) and checked by the charge task (S12).
 
 ---
 
@@ -216,10 +320,14 @@ charges immediately.
 | `auto_charge_next_at` | datetime, null | When the next attempt is due (drives the job) |
 | `auto_charge_last_error` | text | Stripe `decline_code` + message |
 | `auto_charge_state` | choice | `scheduled`, `succeeded`, `retrying`, `needs_client`, `gave_up` |
-| `heads_up_sent_at` | datetime, null | D2 |
+| `notice_sent_at` | datetime, null | When the 3-day notice (the invoice email itself, D2/D9) went out |
+| `auto_charge_consented_amount` | decimal, null | The amount the client last agreed to (set when the card is saved, updated by the D10 confirm link). The charge task refuses a balance **above** it |
 
 ### 5.3 `Workspace.integrations` (JSON, no migration)
-`stripe_account_id` and `autopay_enabled` (bool).
+`autopay_enabled` (bool). With Stripe Connect (Phase A): `stripe.account_id` (`acct_…`, already
+recorded since P6), `stripe.connected_via` (`connect` / `keys`), `stripe.charges_enabled`,
+`stripe.details_submitted`, `stripe.livemode`. Secret keys and webhook secrets are deleted once a
+workspace is on Connect.
 
 ### 5.4 New table `AutoChargeAttempt` (audit, `WorkspaceModel`)
 `invoice`, `amount`, `stripe_payment_intent_id`, `result` (`succeeded`, `failed`,
@@ -232,14 +340,15 @@ the invoice.
 
 | # | Component | Details |
 |---|---|---|
-| B1 | **Stripe customer helper** | `get_or_create_stripe_customer(client)` with the workspace key; reuse the stored `cus_…` when it's in the same `acct_…` |
+| B0 | **Stripe account helper** (Phase A) | `stripe_call_kwargs(workspace)`: Connect → platform key + `stripe_account=acct_…`; pasted keys → the decrypted key. Every Stripe call (pay page, refunds, auto-pay) goes through it |
+| B1 | **Stripe customer helper** | `get_or_create_stripe_customer(client)` on the workspace's account (B0); reuse the stored `cus_…` when it's in the same `acct_…` |
 | B2 | **Setup link endpoint** (public, signed token like the pay link) | `GET /invoices/autopay/<token>/` → Checkout `mode="setup"`, `customer=cus_…`, consent text in `custom_text`, metadata `{client_id, workspace_id, purpose: "autopay_setup"}` → redirect to Stripe. A success page confirms it. |
-| B3 | **Request auto-pay API** (staff) | `POST /api/clients/<id>/autopay/request/` and bulk `POST /api/clients/autopay/request/ {client_ids}` → create a `pending` row, email the link (new notice `autopay_request`, audience client) |
-| B4 | **Remove auto-pay API** | `DELETE /api/clients/<id>/autopay/` (staff) and `DELETE /api/portal/autopay/` (client) → detach in Stripe, mark `removed` |
+| B3 | **Send setup link API** (workspace owner only, D5) | `POST /api/clients/<id>/autopay/request/` (bulk `POST /api/clients/autopay/request/ {client_ids}` in Phase 2) → create a `pending` row, email the link (new notice `autopay_request`, audience client). Invoice emails of a waiting subscription carry the same link automatically (Q5) |
+| B4 | **Turn off auto-pay API** | `DELETE /api/clients/<id>/autopay/` (owner only) → stop charges, **keep** the card; `DELETE /api/portal/autopay/` (client) → stop charges and **detach** the card. Both email client + owner (E12, Q6) |
 | B5 | **Pay page opt-in** | `InvoicePayView`: when the checkbox is ticked, use `customer=cus_…` + `payment_intent_data.setup_future_usage="off_session"`, plus the consent text |
 | B6 | **Webhook handlers** (`StripeWebhookView`) | `checkout.session.completed` with `mode=setup` → read SetupIntent → save PM (brand, last4, expiry), status `active`. `setup_intent.succeeded` → same, idempotent. `payment_intent.succeeded` (metadata `purpose=autopay`) → `Payment` (dedupe on PI id) + paid + receipt. `payment_intent.payment_failed` → §7. `payment_method.detached` → `removed`. Also handle `checkout.session.completed` with `setup_future_usage` → save the PM. |
-| B7 | **Charge task** `charge_autopay_invoices` (Celery beat, hourly) | Select invoices where `auto_charge`, status in (sent, overdue, partially_paid), balance > 0, `auto_charge_next_at <= now`, and the client's PM is `active` in the same `acct_…`. **`select_for_update(skip_locked=True)`** per invoice. `stripe.PaymentIntent.create(amount=balance, currency, customer, payment_method, off_session=True, confirm=True, idempotency_key=f"autopay-{invoice.id}-{attempt}", metadata={invoice_id, workspace_id, purpose: "autopay"})`. Record the result synchronously as well as by webhook (both dedupe). Declines → §7; Stripe/API/key errors → `stripe_problems.record(…, "autopay_charge_error")` (§7.3), and a successful charge clears it. |
-| B8 | **Heads-up task** `send_autopay_heads_up` (daily) | Invoices due within N days (D2), `heads_up_sent_at` null → email (notice `autopay_heads_up`) |
+| B7 | **Charge task** `charge_autopay_invoices` (Celery beat, hourly) | Select invoices where `auto_charge`, status in (sent, overdue, partially_paid), balance > 0 and ≤ `auto_charge_consented_amount` (D10), `auto_charge_next_at <= now`, and the client's PM is `active` in the same `acct_…`. **`select_for_update(skip_locked=True)`** per invoice. `stripe.PaymentIntent.create(amount=balance, currency, customer, payment_method, off_session=True, confirm=True, idempotency_key=f"autopay-{invoice.id}-{attempt}", metadata={invoice_id, workspace_id, purpose: "autopay"})`. Record the result synchronously as well as by webhook (both dedupe). Declines → §7; Stripe/API/key errors → `stripe_problems.record(…, "autopay_charge_error")` (§7.3), and a successful charge clears it. |
+| B8 | **Notice timing** (D2/D9) | No separate heads-up job: `dispatch_subscription_invoices` generates auto-charge periods 3 days before the due date, so the invoice email is the notice; it sets `notice_sent_at`. For a price **increase** it sends the confirm email instead (D10, E21) |
 | B9 | **Scheduling hooks** | When an invoice is sent or its due date changes → set `auto_charge_next_at = due_date 09:00` in the workspace's timezone. Recurring clone copies `auto_charge`. When the client saves a new card and has open auto-pay invoices that are past due → schedule now. |
 | B10 | **Account-change guard** | On saving Stripe keys in Settings, fetch the `acct_…`. If it changed, mark every `active` PM `needs_attention` and email those clients to set up again. |
 | B11 | **Card-expiry reminder** (Phase 2) | Monthly: cards expiring within 30 days → email the client an update link |
@@ -306,7 +415,7 @@ entry records manual actions (Charge now, Remove card, Request auto-pay).
 | E9 | Needs-client reminders, **day 3 and day 7** | Same as E8, marked "Reminder" | — | — | unchanged |
 | E10 | Client **pays via link** after a failure | ✅ `payment_receipt` | ✅ `payment_received` | — | **Paid**; retries cancelled |
 | E11 | Client **updates card** after a failure | **New** `autopay_confirmed` | **New** `autopay_activated` ("card updated") | — | Open auto-pay invoices charged **immediately** → E4 or E5/E8 |
-| E12 | Card **removed** (client in portal, owner, or detached in Stripe) | **New** `autopay_removed`: "Auto-pay is off. Future invoices will be emailed as usual." | **New** `autopay_removed` (owner copy) | — | Client: **Off**; future invoices revert to the email pay link |
+| E12 | Auto-pay **turned off** (client in portal, owner, or card detached in Stripe) — Q6 | **New** `autopay_removed`: "Auto-pay is off. Future invoices will be emailed as usual." (says whether the card was removed) | **New** `autopay_removed` (owner copy, says who turned it off) | — | Client: **Off**; future invoices revert to the email pay link |
 | E13 | Workspace **Stripe account changed** (B10) | **New** `autopay_request` (re-setup wording) | ✅ `stripe_problem` kind `autopay_account_changed` + banner: "N clients must set up auto-pay again" | — | Client: **Needs attention** |
 | E14 | Card **expires within 30 days** (Phase 2) | **New** `autopay_card_expiring` + update link | — | — | Client: **Expiring soon** |
 | E15 | **Refund** of an auto-paid invoice | Existing refund flow (unchanged) | — | — | Existing |
@@ -315,10 +424,13 @@ entry records manual actions (Charge now, Remove card, Request auto-pay).
 | E18 | **Webhook** broken (no secret, wrong secret, can't decrypt) | — | ✅ existing `stripe_problem` webhook kinds + banner | ✅ ErrorLog + alert | Card saves wait (status stays **Waiting for card**); charges still recorded (synchronous result) |
 | E19 | **Setup link** can't open Stripe (key rejected, Stripe down) | — (client sees "temporarily unavailable") | ✅ `stripe_problem` kind `autopay_setup_error` + banner | ✅ ErrorLog + alert | unchanged |
 | E20 | Paid twice (auto-charge + manual/link at the same time) | — | ✅ `invoice_overpaid` (owner + client's coach) | — | Invoice: **Paid**, overpaid amount shown |
+| E21 | Subscription price **increased** (D10) | **New** `autopay_confirm_amount`: "Your subscription is now ${new}/month. **Confirm** to keep paying automatically, or pay this invoice by link" (sent instead of E3) | Not confirmed by the due date → ✅ `payment_failed` wording "Sarah hasn't confirmed the new amount; INV-0051 was emailed for manual payment" | — | Invoice: **Waiting for confirmation** |
 
 **Recipients rule** (same as one-time payments, decided 2026-11-18):
 - **Payment emails** (`payment_received`, `payment_failed`, `autopay_activated`, `autopay_removed`)
-  go to the **workspace owner** only. Adding the client's assigned coach is open question Q8.
+  go to the **workspace owner** only (Q8 settled 2026-11-19, consistent with D5).
+- **Failed charges (D4):** the client and the owner are both emailed — on the first and the final
+  failure of a temporary decline, and straight away for a needs-client decline (E5, E7, E8).
 - **Problem alerts** (`stripe_problem`) go to the **workspace owner**, at most once a day per kind,
   plus the red banner in Settings → Integrations until fixed.
 - **Platform admins** get ErrorLog alerts for **system and setup errors only** (E16–E19), at
@@ -340,13 +452,14 @@ and never leaks one workspace's problems to another. Auto-pay only adds **kinds*
 | Kind (new) | When | Owner reads (title → fix) | Cleared by |
 |---|---|---|---|
 | `autopay_charge_error` | Stripe API error, network failure or crash **while charging** (not a decline) | "Automatic payments couldn't be taken" → "Nothing to do now; we retry every hour for 24 hours. If it keeps failing, check your Stripe key in Settings." | The next successful auto-charge |
-| `autopay_paused` | Stripe disconnected, or Stripe rejects the saved key, while auto-pay invoices are open | "Auto-pay is paused for N clients" → "Reconnect Stripe in Settings → Integrations. Nothing is charged while paused, and no retries are used up." | Same Stripe account reconnected |
+| `autopay_paused` | Stripe disconnected (or the owner revokes CoachOS in their Stripe Dashboard — Connect event `account.application.deauthorized`; or, on pasted keys, Stripe rejects the key) while auto-pay invoices are open | "Auto-pay is paused for N clients" → "Reconnect Stripe in Settings → Integrations. Nothing is charged while paused, and no retries are used up." | Same Stripe account reconnected |
 | `autopay_account_changed` | New key belongs to a different Stripe account (B10) | "N clients must set up auto-pay again" → "Their saved cards are in your old Stripe account. Use **Send setup link** on each client, or the Auto-pay tab." | Every affected client has saved a card again, or the owner dismisses it |
 | `autopay_setup_error` | Setup link can't open a Stripe checkout (B2) | "A client couldn't save their card" (names the client) → "Check your Stripe account and key." | Next setup checkout opened |
 | `autopay_webhook_error` | Crash while handling `setup_intent.*`, `payment_intent.*`, `payment_method.detached` | "A Stripe update couldn't be recorded" → "Stripe retries automatically." | Next webhook handled |
 
-The existing webhook kinds (`webhook_no_secret`, `webhook_signature`, `webhook_decrypt`)
-already cover auto-pay webhooks, because it's the same endpoint.
+The existing webhook kinds (`webhook_no_secret`, `webhook_signature`, `webhook_decrypt`) cover
+the pasted-key endpoint. With Stripe Connect there's one platform webhook secret, so these become
+**platform** problems (ErrorLog + platform admin), not something an owner can fix.
 
 **Where each thing is visible:**
 
@@ -368,7 +481,7 @@ endpoints use the `<token>` placeholder, as the pay page already does.
 | `payment_failed` | Owner | ✅ | No (money not collected) |
 | `invoice_overpaid` | Owner + coach | ✅ | No |
 | `stripe_problem` | Owner | ✅ (one email per kind; the kind's text fills `{problem_title}` / `{problem_detail}` / `{problem_fix}`) | No (once a day at most) |
-| **New** `autopay_request`, `autopay_confirmed`, `autopay_failed`, `autopay_final_notice`, `autopay_removed`, `autopay_card_expiring` | Client | ✅ | No (the client must know about charges to their card) |
+| **New** `autopay_request`, `autopay_confirmed`, `autopay_failed`, `autopay_final_notice`, `autopay_removed`, `autopay_confirm_amount`, `autopay_card_expiring` | Client | ✅ | No (the client must know about charges to their card) |
 | **New** `autopay_activated`, `autopay_removed` (owner copy) | Owner | ✅ | Proposed: same platform-wide switch as `payment_received` (Q9) |
 
 A per-workspace on/off switch for owner-only emails (instead of the platform-wide `.env`
@@ -380,14 +493,16 @@ switch) is open question Q9.
 
 | # | Screen | Change |
 |---|---|---|
-| F1 | Settings → Integrations → Stripe | Auto-pay switch, webhook-event checklist with a "Verify" button (test call), consent wording preview. Already there (one-time work): Stripe account name + `acct_…`, red problem banner (auto-pay kinds appear in it automatically) |
+| F0 | Settings → Integrations → Stripe (Phase A) | **Connect with Stripe** button → Stripe onboarding → status (Connected · Payments enabled / Stripe needs more information · Continue); Disconnect. The key and webhook-secret boxes go away once connected |
+| F1 | Settings → Integrations → Stripe | Auto-pay switch (owner), consent wording preview. Already there (one-time work): Stripe account name + `acct_…`, red problem banner (auto-pay kinds appear in it automatically) |
 | F2 | Clients list | Auto-pay badge (Waiting for card / Visa •••• 4242 / Needs attention). Bulk "Request auto-pay" → Phase 2 |
 | F3 | Client detail | Auto-pay card: status, card, expiry, consent date, **Send setup link / Refresh from Stripe / Remove** |
 | F4 | New Invoice → Monthly Subscription → Subscription Settings | Switch under "Automatically send invoice email…": **"Charge automatically with the client's saved card"**, off by default, with the hint from §4.2. Same switch on the subscription's Invoice detail to change it later |
 | F9 | **Invoices → Auto-pay tab** | See §8.1 |
-| F5 | Invoice detail | Auto-pay status and next attempt date; attempt history (`AutoChargeAttempt`); "Charge now" button (owner) |
-| F6 | Client portal | Payment method section: card on file, Replace card, Turn off auto-pay |
-| F7 | Public pay page | "Save my card for automatic payments" checkbox + consent text |
+| F5 | Invoice detail | Auto-pay status and next attempt date; attempt history (`AutoChargeAttempt`); "Charge now" button (**owner only**, D5) |
+| F6 | Client portal | Payment method section: card on file, Replace card, Turn off auto-pay (removes the card, Q6) |
+| F7 | Public pay page | For an auto-pay subscription invoice: consent text + "Save my card for automatic payments" |
+| F10 | Public confirm page | D10: "Confirm new amount ${new}/month" one-click page (signed token) |
 | F8 | Settings → Emails | New notices listed (§7.4: `autopay_request`, `autopay_confirmed`, `autopay_activated`, `autopay_failed`, `autopay_final_notice`, `autopay_removed`) + descriptions in `Settings.tsx`; `payment_failed` description updated now that it's sent |
 
 ### 8.1 Where to track auto-pay: recommendation
@@ -426,10 +541,11 @@ Alongside the tab, so nobody has to open it to notice a problem:
   for card"; the detail page shows the attempt history (F5).
 - **Client page:** the auto-pay card (F3).
 - **Dashboard:** one "Auto-pay needs attention: 2" tile, shown only when the count is above 0.
-- **Emails:** E2/E5/E7/E8 to the owner and coach (§7.2).
+- **Emails:** E2/E5/E7/E8/E12 to the workspace owner (§7.2, D5).
 
 The tab reads from one endpoint, `GET /api/invoices/autopay/overview/`, scoped to the
-workspace. Coaches see only their own clients, like the invoice list does today.
+workspace. Coaches see only their own clients, like the invoice list does today, and can't act
+on auto-pay (D5: actions are owner-only).
 
 ---
 
@@ -444,19 +560,21 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 - [ ] **S2** CoachOS stores only `cus_…`, `pm_…`, `acct_…`, brand, last 4, expiry month/year.
 - [ ] **S3** Logs, ErrorLog, EmailLog and emails never contain secret keys, full Stripe API
   responses or anything beyond brand and last 4.
-- [ ] **S4** Stripe secret and webhook keys stay Fernet-encrypted at rest (existing,
-  `FIELD_ENCRYPTION_KEY`), are decrypted only in memory at call time, and are never returned by
-  any API.
+- [ ] **S4** With Stripe Connect (Phase A): CoachOS's platform secret key and Connect webhook
+  secret live **only in server env** (`backend/.env`, later AWS Secrets Manager/SSM), never in the
+  DB, git, logs or API responses; separate test and live keys. Per workspace only `acct_…` is
+  stored. Owners' pasted keys are deleted after they connect. (Until then: pasted keys stay
+  Fernet-encrypted, `FIELD_ENCRYPTION_KEY`, decrypted only in memory, never returned.)
 
 ### 9.2 Authorization and tenancy
 - [ ] **S5** Every query is scoped by `workspace_id`. A PM is used only when
   `pm.workspace == invoice.workspace == client.workspace` **and** `pm.stripe_account_id` equals
   the workspace's current `acct_…`.
-- [ ] **S6** The charge always uses **that invoice's workspace key**. Keys are never cached
-  across workspaces in a worker.
-- [ ] **S7** Request, remove and Charge now: workspace owner, or users with Invoices **edit**
-  rights. Coaches who can only view get 403. Portal users can only remove or replace **their
-  own** card.
+- [ ] **S6** The charge always runs **on that invoice's workspace account** (`Stripe-Account:
+  acct_…` via B0; pasted keys: that workspace's key). Account/key choice is never cached across
+  workspaces in a worker.
+- [ ] **S7** Turn on, send setup link, remove and Charge now: **workspace owner only** (D5);
+  everyone else gets 403. Portal users can only remove or replace **their own** card.
 - [ ] **S8** Setup and pay links are **signed, single-purpose and expiring** tokens (setup link
   7 days, single use). The token binds client + workspace + purpose, and a setup token can't be
   used as a pay token, or the reverse.
@@ -469,7 +587,8 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 - [ ] **S11** Store the exact consent text version, time, IP and user agent with the PM. Stripe
   also stores the off-session mandate on the SetupIntent.
 - [ ] **S12** Charge only invoices with `auto_charge=True`, status sent/overdue/partially paid,
-  balance > 0, and an `active` PM. Never charge draft, void or cancelled invoices.
+  balance > 0 and **≤ the consented amount** (D10), and an `active` PM. Never charge draft, void
+  or cancelled invoices.
 - [ ] **S13** The client can turn auto-pay off at any time (portal + email link). It takes
   effect immediately, and pending retries are cancelled.
 
@@ -489,8 +608,9 @@ Every item below must hold before release. Each one has a test (§10) or a revie
   sees balance 0 and skips (re-check in S14).
 
 ### 9.5 Webhooks
-- [ ] **S20** Signature verified with that workspace's webhook secret (existing), and the
-  workspace in the URL must match `metadata.workspace_id` on the event object.
+- [ ] **S20** Connect: signature verified with the **platform** Connect webhook secret; the
+  event's `account` must be a connected workspace's `acct_…`, and `metadata.workspace_id` must
+  match that workspace. (Pasted keys: that workspace's secret + URL workspace = metadata, as today.)
 - [ ] **S21** Events are processed idempotently (store the processed `event.id`; ignore
   repeats) and tolerate arriving out of order.
 - [ ] **S22** Unknown or irrelevant event types return 200 without action, so Stripe doesn't
@@ -519,7 +639,8 @@ Every item below must hold before release. Each one has a test (§10) or a revie
   in Stripe (`metadata.purpose=autopay`) with `Payment` rows, and alert on any mismatch.
 
 ### 9.8 Environments and demo
-- [ ] **S31** Demo workspace: auto-pay disabled. The charge task skips `coachos-demo`.
+- [ ] **S31** Demo workspace: auto-pay disabled, and **Connect with Stripe** is off like every
+  other integration (`is_demo_workspace_id`, 2026-11-18). The charge task skips `coachos-demo`.
 - [ ] **S32** Test-mode keys (`sk_test_…`) and live keys are never mixed. Settings shows "TEST
   MODE" when a test key is saved, and the charge task logs the mode on each attempt.
 - [ ] **S33** Feature flag `autopay_enabled` per workspace. Turning it off stops all charges
@@ -534,28 +655,49 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 | Unit/API (pytest, Stripe mocked) | Setup link, webhook saving the PM, charge-task selection rules, idempotency, the lock, the classify-and-retry schedule, stop-on-pay, account-change guard, permissions (owner/edit vs coach view-only), tenant isolation. Extend the existing `apps/invoicing/tests.py` (fake Stripe, `_post_webhook`, `_run_together` helpers) |
 | Emails and errors (pytest) | Each row of the §7.2 matrix sends exactly the listed emails to exactly the listed people (and nothing to coaches/other workspaces); declines never create ErrorLog; each §7.3 kind → one ErrorLog/hour, one owner email/day, banner shown and cleared by the matching success; `emails_sent` and `error_log_id` filled on `AutoChargeAttempt` |
 | Stripe **test mode**, end to end | Test cards: `4242 4242 4242 4242` succeeds · `4000 0000 0000 9995` insufficient funds (retry path) · `4000 0000 0000 0069` expired (needs-client path) · `4000 0027 6000 3184` requires authentication (SCA path) · `4000 0000 0000 0341` attaches but fails when charged |
-| Stripe CLI | `stripe listen --forward-to localhost:8000/api/invoices/stripe-webhook/<ws_id>/` + `stripe trigger payment_intent.payment_failed` |
+| Stripe CLI | Connect: `stripe listen --forward-connect-to localhost:8000/api/invoices/stripe-connect-webhook/`; pasted keys: `stripe listen --forward-to localhost:8000/api/invoices/stripe-webhook/<ws_id>/`. Plus `stripe trigger payment_intent.payment_failed` |
 | Manual walkthrough | Owner setup → bulk request → client saves card → invoice due → charged → receipt; then the failure paths |
 
 ---
 
 ## 11. Rollout
 
-1. Build behind `Workspace.integrations.autopay_enabled` (off by default). Nothing changes for
-   workspaces that don't switch it on.
+0. **Phase A first:** CoachOS's platform Stripe account (Connect on, platform profile, test +
+   live), Connect onboarding, the single webhook, then existing workspaces connect (both models run
+   side by side meanwhile).
+1. Build auto-pay behind `Workspace.integrations.autopay_enabled` (off by default). Nothing
+   changes for workspaces that don't switch it on.
 2. Test fully in Stripe **test mode** on local, then on prod with a throwaway workspace using
    test keys.
 3. Enable for one real workspace (LMT) with 1–2 consenting clients, watch one full cycle.
-4. Update `DEPLOY.md` (owner webhook events) and write a short owner help page.
+4. Update `DEPLOY.md` (platform keys in `.env`, Connect webhook) and CLAUDE.md §3, and write a
+   short owner help page ("Connect with Stripe", turning on auto-pay).
 
 ---
 
-## 12. TODO checklist
+## 12. Implementation plan and TODO checklist
+
+**Order:** Phase A (Stripe Connect) → Phase 1 (core auto-pay) → Phase 2 (polish). Every step is
+built and tested **locally first** (Stripe test mode, Mailpit, `stripe listen`), committed with its
+change log, then deployed with `make deploy-safe`.
+
+| Step | What | Where it's tested | Rough effort |
+|---|---|---|---|
+| 1 | **CoachOS platform keys, local:** in the Stripe Dashboard (CoachOS's account, **test mode**) turn on Connect, fill the platform profile, add redirect URI `http://localhost:8000/api/integrations/stripe/connect/callback/`, copy the test `ca_…` → `STRIPE_CONNECT_CLIENT_ID` in local `backend/.env`; run `stripe listen --forward-connect-to localhost:8000/api/invoices/stripe-connect-webhook/` → its `whsec_…` → `STRIPE_CONNECT_WEBHOOK_SECRET`. Check `STRIPE_TEST_SECRET_KEY` is CoachOS's test key | Local | ½ day (mostly Stripe Dashboard) |
+| 2 | Phase A code: TA.2–TA.6 (settings, helper B0, connect/callback/disconnect, single webhook, pay page + refunds on the connected account, Settings screen, migration path); `deploy_check` reports missing platform keys | Local, pytest (Stripe mocked) | 3–4 days |
+| 3 | Local walkthrough: connect a **test** account (new and existing), pay an invoice with `4242…`, refund, disconnect/revoke; the old pasted-key workspace still works | Local | ½ day |
+| 4 | **CoachOS platform keys, prod:** register the prod redirect URI `https://coachos.rass-consulting.com/api/integrations/stripe/connect/callback/` and the prod Connect webhook endpoint in CoachOS's Stripe Dashboard; put `STRIPE_CONNECT_CLIENT_ID` and `STRIPE_CONNECT_WEBHOOK_SECRET` in the EC2 `backend/.env` (values for the same mode as `STRIPE_LIVE_MODE`, which dj-stripe already uses — check it first); `make deploy-safe`; `make health` (reports missing keys). If prod is still in test mode, connect a throwaway workspace and pay with a test card; if it's live, go to step 5 | Prod | ½ day |
+| 5 | **Go live:** live `ca_…`, live secret key, live Connect webhook secret in EC2 `.env`; restart; LMT clicks **Connect with Stripe** and picks its existing account; one real low-value payment + refund; then delete LMT's pasted keys | Prod, live | ½ day + owner's time |
+| 6 | Phase 1 auto-pay (T1.x below), same local → prod route, first with 1–2 consenting LMT clients | Local, then prod | 5–6 days |
+| 7 | Phase 2 polish | | as needed |
+
+### Checklist
 
 ### Phase 0 — Decisions
-- [ ] **T0.1** Confirm D1, D2, D4–D9 (§3); D3 decided 2026-11-15 (subscriptions only, off by default)
+- [x] **T0.1a** D1, D2, D4, D5, D9 decided 2026-11-19; D3 decided 2026-11-15
+- [ ] **T0.1** Confirm D6, D7, D8, D10 (§3; recommendations given, matching Bonsai / Stripe guidance)
 - [ ] **T0.2** Approve consent wording (legal review if needed)
-- [ ] **T0.3** Approve the email texts (request, heads-up, failed, final notice)
+- [ ] **T0.3** Approve the email texts (request, 3-day notice wording, failed, final notice, confirm new amount, turned off)
 
 ### Phase 0.5 — Fix today's one-time Stripe flow first (§1.1) — ✅ done 2026-11-15 to 11-18 except T0.5.8
 - [x] **T0.5.1** P1/P2 (done 2026-11-15, `one-time-pay.md`): unique `(workspace, stripe_payment_id)` + lock the invoice in webhook and `record_payment` (+ pre-deploy duplicate check)
@@ -568,6 +710,17 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 - [ ] **T0.5.8** P10: confirm refund metadata in the local test-mode run (§14)
 - [x] **T0.5.9** Payment notifications (2026-11-18): `payment_received` to owner, receipts for partial payments, owner `stripe_problem` emails + Settings banner for every Stripe error, platform admin via ErrorLog
 
+### Phase A — Stripe Connect (before auto-pay, §2a)
+- [x] **TA.0** Q10 (existing accounts via OAuth) and Q11 (no Connect cost) answered 2026-11-19
+- [ ] **TA.1** Confirm with Stripe support that Standard accounts via OAuth fit CoachOS (§2a)
+- [ ] **TA.2** CoachOS platform keys: Connect on in CoachOS's Stripe account, platform profile/branding, redirect URIs; `STRIPE_CONNECT_CLIENT_ID` + `STRIPE_CONNECT_WEBHOOK_SECRET` in settings and `backend/.env` (local test first, then prod — §12 steps 1, 4, 5); `.env.production.template` updated
+- [ ] **TA.3** Connect flow: "Connect with Stripe" (owner only, demo off), signed `state`, callback code exchange → `acct_…`, Disconnect (deauthorize), requirements check (F0)
+- [ ] **TA.4** Account helper B0; pay page, refunds and the success page run on the connected account
+- [ ] **TA.5** Single Connect webhook (`/api/invoices/stripe-connect-webhook/`): signature with the platform secret, `event.account` → workspace, deauthorization → pause (S20, `autopay_paused`)
+- [ ] **TA.6** Migration: workspaces on pasted keys keep working; after connecting, stored keys deleted; same `acct_…` keeps history
+- [ ] **TA.7** Tests (Stripe mocked) + test-mode walkthrough with `stripe listen --forward-connect-to`; tenant isolation
+- [ ] **TA.8** Update CLAUDE.md §3 rule, `DEPLOY.md`, `one-time-pay.md`
+
 ### Phase 1 — Core auto-pay (≈ 5–6 dev days incl. tests and the §9 checklist)
 **Data**
 - [ ] **T1.1** `ClientPaymentMethod` model + migration (§5.1)
@@ -578,14 +731,15 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 **Backend**
 - [ ] **T1.5** Stripe customer helper (B1)
 - [ ] **T1.6** Signed setup link + Checkout `mode="setup"` + success page (B2)
-- [ ] **T1.7** Send-setup-link API for one client + `autopay_request` email (B3); bulk → T2.8
+- [ ] **T1.7** Send-setup-link API for one client (owner only) + `autopay_request` email (B3); setup link inside every invoice email while waiting for a card (Q5); bulk → T2.8
 - [ ] **T1.8** Remove auto-pay API, staff + portal (B4)
 - [ ] **T1.9** Pay page: for an auto-pay subscription invoice, Checkout with `customer` + `setup_future_usage=off_session` + consent text (D8, B5)
 - [ ] **T1.10** Webhook handlers: setup/save PM, PI succeeded, PI failed, PM detached (B6)
 - [ ] **T1.11** `charge_autopay_invoices` task + beat schedule, lock, idempotency, synchronous + webhook record (B7)
-- [ ] **T1.12** Scheduling hooks: send / due-date change / new card (B9); `_generate_and_send_next` copies `auto_charge`; invoice email shows the auto-pay wording (D2/D9)
+- [ ] **T1.12** Scheduling hooks: send / due-date change / new card (B9); `_generate_and_send_next` copies `auto_charge` and generates auto-charge periods **3 days before** the due date; invoice email shows the auto-pay wording (D2/D9)
+- [ ] **T1.12a** Price change (D10): consented amount, confirm link + page (F10), `autopay_confirm_amount` email (E21), charge task refuses above the consented amount
 - [ ] **T1.13** Decline classification + retry schedule + state machine (§7)
-- [ ] **T1.14** Emails per the matrix (§7.2): new `autopay_request`, `autopay_confirmed`, `autopay_activated`, `autopay_failed`, `autopay_final_notice`, `autopay_removed`; reuse `payment_receipt`, `payment_received`, `payment_failed` (first sender), `invoice_overpaid`, `stripe_problem`. Recipients rule and options per §7.2/§7.4
+- [ ] **T1.14** Emails per the matrix (§7.2): new `autopay_request`, `autopay_confirmed`, `autopay_activated`, `autopay_failed`, `autopay_final_notice`, `autopay_removed`, `autopay_confirm_amount`; reuse `payment_receipt`, `payment_received`, `payment_failed` (first sender), `invoice_overpaid`, `stripe_problem`. Recipients rule and options per §7.2/§7.4
 - [ ] **T1.14d** Auto-pay problem kinds in `stripe_problems.PROBLEMS` + `clear()` on matching success (§7.3, B14); `error_log_id` on the attempt
 - [ ] **T1.14a** `AutoChargeAttempt` written for every attempt with all §7.1 fields, incl. `emails_sent`
 - [ ] **T1.14b** Webhook event-ID dedupe store + metadata workspace check (S20–S22)
@@ -596,7 +750,7 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 - [ ] **T1.29** Lock the invoice in `issue_refund` and the refund webhook (P11)
 
 **Frontend**
-- [ ] **T1.17** Settings → Integrations → Stripe: auto-pay switch + webhook checklist (F1)
+- [ ] **T1.17** Settings → Integrations → Stripe: auto-pay switch (F1)
 - [ ] **T1.18** Clients list: auto-pay status badge (F2)
 - [ ] **T1.19** Client detail: auto-pay card (F3)
 - [ ] **T1.20** Subscription Settings switch, off by default, + the same switch on Invoice detail (F4)
@@ -608,11 +762,11 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 **Quality**
 - [ ] **T1.24** Pytest suite (§10, unit/API), incl. tenant-isolation cases
 - [ ] **T1.25** Stripe test-mode walkthrough with all test cards (§10)
-- [ ] **T1.26** `DEPLOY.md`: owner webhook events + auto-pay setup steps
+- [ ] **T1.26** `DEPLOY.md` + owner help page: auto-pay setup steps
 - [ ] **T1.27** Change log + pre/post-deploy checks (migration gates, like `ops/predeploy_check_*`)
 
 ### Phase 2 — Polish
-- [ ] **T2.1** Heads-up email N days before charging (B8, D2) if not in Phase 1
+- [ ] **T2.1** ~~Heads-up email~~ — not needed: the invoice email 3 days before is the notice (D2/D9)
 - [ ] **T2.2** Client portal payment-method management (F6)
 - [ ] **T2.3** Card-expiry reminders (B11)
 - [ ] **T2.4** Configurable retry schedule per workspace
@@ -623,7 +777,8 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 
 ### Phase 3 — Later / optional
 - [ ] **T3.1** US bank debit (ACH) as a second payment method (D6)
-- [ ] **T3.2** Stripe Connect onboarding instead of pasted keys (central webhooks, optional platform fee)
+- [ ] **T3.2** ~~Stripe Connect~~ — moved to **Phase A** (§2a). Later option: a CoachOS platform fee per payment
+- [ ] **T3.4** Client can pause auto-pay (Q2, deferred)
 - [ ] **T3.3** Client-chosen charge day for recurring invoices
 
 ---
@@ -632,26 +787,39 @@ Every item below must hold before release. Each one has a test (§10) or a revie
 
 - **Q1** Does any workspace bill in a zero-decimal currency (e.g. JPY)? This affects B12 and the
   existing pay page (P5).
-- **Q2** Should the client be able to pause auto-pay temporarily, or only remove it?
-- **Q3** Should "Charge now" (manual, owner) skip the heads-up email? Suggest yes, with a confirm dialog.
-- **Q4** D9: same-day email + charge, or generate auto-pay periods 3 days early?
-- **Q5** If the client pays the first invoice **without** saving the card (or pays offline), should
-  later periods email a setup link automatically, or only when the owner presses "Send setup link"?
-- **Q6** When auto-pay is switched **off** on a subscription, should the client be emailed, and
-  should their saved card stay in Stripe for later or be detached?
-- **Q7** One saved card per client across all their subscriptions (current design), or one per
-  subscription?
-- **Q8** Should auto-pay emails to the owner (`payment_failed`, `autopay_activated`,
-  `autopay_removed`) also go to the client's **assigned coach**? Today's rule (2026-11-18):
-  owner only, like `payment_received`.
-- **Q9** Owner-only emails can be switched off only platform-wide (`.env`). Is a **per-workspace**
-  on/off switch in Settings → Emails needed?
+- **Q2** Should the client be able to pause auto-pay temporarily, or only turn it off? —
+  **deferred** (decide later, T3.4).
+- **Q3** ✅ 2026-11-19: **"Charge now"** (owner) skips the 3-day notice, after a confirmation dialog
+  "Charge $300 to Visa •••• 4242 now?".
+- **Q4** ✅ Answered by D9 (2026-11-19): invoice emailed 3 days before, charged on the due date.
+- **Q5** ✅ 2026-11-19: automatic — every invoice email of a subscription waiting for a card
+  carries the "Set up auto-pay" link — plus the owner's **Send setup link** button (§4.3).
+- **Q6** ✅ 2026-11-19: **client and owner are both emailed**. The card is removed when the
+  **client** turns auto-pay off; kept when the **owner** turns it off, and turning it back on needs
+  the client to confirm again (§4.7).
+- **Q7** ✅ 2026-11-19: **one saved card per client**, used for all their auto-pay subscriptions.
+- **Q8** ✅ Settled 2026-11-19 by D5: auto-pay emails to staff go to the **workspace owner only**.
+- **Q9** ✅ 2026-11-19: **no per-workspace switch for now**; owner-only emails stay switchable
+  platform-wide (`.env`). Add a per-workspace switch if an owner asks.
+- **Q10** ✅ 2026-11-19: yes — Stripe's OAuth Connect page lets the owner pick their **existing**
+  account (or create one); safe (the owner logs in on Stripe's page, CoachOS never sees passwords
+  or keys, the owner can revoke any time) and still supported by Stripe for this use. To do:
+  confirm with Stripe support (TA.1).
+- **Q11** ✅ 2026-11-19: **no Connect cost to CoachOS** (Stripe handles pricing; owners pay Stripe's
+  card fees as today).
+
+All questions with their answers, for review with workspace owners: **§15**.
 
 ---
 
 ## 14. Local Stripe test-mode setup
 
 Nothing here touches real money: test keys (`sk_test_…`) only accept test cards.
+
+This section is for **today's pasted-key flow**. After Phase A (Stripe Connect), local testing
+uses CoachOS's own **test-mode platform key** in `backend/.env`, a test connected account created
+through **Connect with Stripe**, and `stripe listen --forward-connect-to
+localhost:8000/api/invoices/stripe-connect-webhook/` (TA.7).
 
 1. **Stripe account → test mode.** dashboard.stripe.com → toggle **Test mode** →
    Developers → API keys → copy the **Secret key** (`sk_test_…`).
@@ -681,3 +849,37 @@ Nothing here touches real money: test keys (`sk_test_…`) only accept test card
 
 The platform-level `STRIPE_TEST_SECRET_KEY` in `backend/.env` is for dj-stripe (CoachOS billing its
 own workspaces) and is **not** used by invoice payments. Leave it alone.
+
+---
+
+## 15. Questions and answers (for review with workspace owners)
+
+Answered by Arti Kamboj, 2026-11-15 to 2026-11-19. Treated as decided for building; to be reviewed
+with workspace owners (e.g. LMT) before Phase 1.
+
+| # | Question | Answer |
+|---|---|---|
+| D1 | When is the client's card charged? | On the invoice's **due date** (the billing day) |
+| D2 | How is the client told before a charge? | The subscription invoice email is the notice, sent **3 days before**: "will be charged automatically to Visa •••• 4242 on {date}" |
+| D3 | Which invoices can be auto-paid? | **Monthly subscription invoices only**; a switch in Subscription Settings, **off by default**. One-time invoices: pay link only |
+| D4 | What happens when a charge fails? | The decline is classified; temporary failures are retried on days 3, 7 and 14; the **client and the workspace owner are emailed** |
+| D5 | Who can switch auto-pay on, send a setup link, "Charge now" or remove a card? | **The workspace owner only.** Coaches see status for their clients but can't act |
+| D6 | Which payment types? | **Cards only** (same as Bonsai). Bank debit (ACH) maybe later |
+| D7 | How does CoachOS connect to each owner's Stripe account? | **Stripe Connect**, before auto-pay: the owner clicks "Connect with Stripe" and approves on Stripe's page. CoachOS stops collecting owners' secret keys. Money still goes only to the owner's own Stripe account |
+| D8 | How does the client save their card? | **While paying the first invoice**, on Stripe's page, with the consent text. Fallback: a "Set up auto-pay" link that saves the card without charging (same as Bonsai) |
+| D9 | How early is the invoice emailed? | **3 days before** the due date |
+| D10 | What if the subscription price changes? | **Deferred.** (Suggested for later: an increase needs the client to confirm again; a decrease is just shown in the notice) |
+| Q1 | Does any workspace bill in a currency without cents (e.g. JPY)? | Open — amounts already handle it (P5); only affects extra testing |
+| Q2 | Can the client pause auto-pay? | **Deferred** — decide later |
+| Q3 | Does the owner's "Charge now" skip the 3-day notice? | **Yes**, after a "Charge $300 to Visa •••• 4242 now?" confirmation |
+| Q4 | Same-day notice or 3 days early? | **3 days early** (= D9) |
+| Q5 | If the client pays without saving a card (or pays offline), how do they get the setup link? | **Automatically** in every invoice email of that subscription until they save a card, plus a **Send setup link** button for the owner |
+| Q6 | When auto-pay is turned off, who's told and what happens to the card? | **Client and owner are both emailed.** Client turns it off → card removed from Stripe. Owner turns it off → card kept but not charged; turning it back on needs the client's one-click confirmation |
+| Q7 | One saved card per client or per subscription? | **One card per client**, used for all their auto-pay subscriptions |
+| Q8 | Do staff auto-pay emails also go to the client's coach? | **No — workspace owner only** (follows D5) |
+| Q9 | Should each owner be able to switch off their own payment emails? | **Not now**; platform-wide switch only. Add per-workspace if an owner asks |
+| Q10 | Can an owner connect the Stripe account they already have? Is that safe and allowed? | **Yes** — Stripe's OAuth Connect page; the owner logs in on Stripe's page, CoachOS never sees passwords or keys, the owner can revoke any time; Stripe supports this for apps serving existing accounts. Confirm with Stripe support before building |
+| Q11 | Does Stripe Connect cost CoachOS anything? | **No** — owners pay Stripe's normal card fees, as today; no Connect fees for CoachOS |
+| — | Is the client's card saved in CoachOS? | **No.** It's kept by Stripe in the **owner's** Stripe account; CoachOS stores only Stripe's reference IDs and "Visa •••• 4242, exp 08/28" |
+| — | Does CoachOS give its own Stripe key to anyone? | **No.** CoachOS's key stays on the CoachOS server; owners approve CoachOS on Stripe's page instead of giving their keys |
+| — | Does each workspace owner need a separate key? | **No.** CoachOS has one platform key (test + live); each owner is just an account ID (`acct_…`) |

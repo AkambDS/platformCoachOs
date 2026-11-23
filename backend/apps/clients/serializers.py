@@ -107,13 +107,16 @@ class ClientListSerializer(serializers.ModelSerializer):
     # pipeline deal, if any (a client isn't required to have one).
     pipeline_stage     = serializers.CharField(read_only=True, allow_null=True, default=None)
     pipeline_deal_id   = serializers.UUIDField(read_only=True, allow_null=True, default=None)
+    # Clients list Affiliations column — ids only, read-only here (edits go through
+    # ClientDetailSerializer, whose writable link is workspace-scoped).
+    affiliations       = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
     class Meta:
         model  = Client
         fields = ["id", "first_name", "last_name", "job_title", "company", "email",
                   "phone", "active_flag", "status", "portal_access", "lead_source",
                   "tags", "communication_tags", "coach_name", "created_at",
-                  "pipeline_stage", "pipeline_deal_id"]
+                  "pipeline_stage", "pipeline_deal_id", "affiliations"]
 
 
 class ClientDetailSerializer(WorkspaceScopedSerializerMixin, serializers.ModelSerializer):

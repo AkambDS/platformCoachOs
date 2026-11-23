@@ -134,7 +134,13 @@ class ClientViewSet(viewsets.ModelViewSet):
         tags = self.request.query_params.getlist("tag")
         if tags:
             qs = qs.filter(tags__contains=tags)
+        # Clients list "All affiliations" filter — an id from Settings → Affiliation. The
+        # workspace filter above already limits it to this workspace's clients.
+        affiliation = self.request.query_params.get("affiliation")
+        if affiliation and affiliation.isdigit():
+            qs = qs.filter(affiliations__id=int(affiliation))
         if self.action == "list":
+            qs = qs.prefetch_related("affiliations")   # Affiliations column, one query
             # Deal's own Meta.ordering (-updated_at) makes [:1] the most-recently-touched
             # deal — matches how ClientDetail.tsx already picks "the" deal for a client.
             last_deal = Deal.objects.filter(client=OuterRef("pk"))

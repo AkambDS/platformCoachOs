@@ -34,6 +34,9 @@ export default function Clients() {
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedTag, setSelectedTag] = useState<string>('')
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false)
+  const [affiliationFilter, setAffiliationFilter] = useState<number | null>(null)
+  const [affDropdownOpen, setAffDropdownOpen] = useState(false)
+  const [affSearch, setAffSearch] = useState('')
   const [importing, setImporting] = useState(false)
   const [showFormatHelp, setShowFormatHelp] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -58,8 +61,8 @@ export default function Clients() {
   // on page 3 of "All" and switch to a status with only 1 page of results) — reset to
   // page 1 whenever the query itself changes, and clear selection so a bulk-delete can
   // never fire against rows that scrolled out of view without the user re-checking them.
-  useEffect(() => { setPage(1) }, [search, statusFilter, selectedTag, sortBy])
-  useEffect(() => { setSelectedIds(new Set()) }, [page, search, statusFilter, selectedTag, sortBy])
+  useEffect(() => { setPage(1) }, [search, statusFilter, selectedTag, affiliationFilter, sortBy])
+  useEffect(() => { setSelectedIds(new Set()) }, [page, search, statusFilter, selectedTag, affiliationFilter, sortBy])
 
   const { data: statusConfigs = [] } = useQuery({
     queryKey: ['client-status-configs'],
@@ -84,6 +87,16 @@ export default function Clients() {
     queryFn: () => settingsApi.getLeadSources().then(r => r.data),
     staleTime: 0,
   })
+
+  const { data: affiliationConfigs = [] } = useQuery({
+    queryKey: ['affiliation-configs'],
+    queryFn: () => settingsApi.getAffiliations().then(r => r.data),
+  })
+  const affMap = useMemo(() => {
+    const m: Record<number, any> = {}
+    ;(affiliationConfigs as any[]).forEach(a => { m[a.id] = a })
+    return m
+  }, [affiliationConfigs])
 
   const { data: stageConfigs = [] } = useQuery({
     queryKey: ['pipeline-stage-configs'],
@@ -175,11 +188,12 @@ export default function Clients() {
   }
 
   const { data, isLoading } = useQuery({
-    queryKey: ['clients', search, statusFilter, selectedTag, sortBy, page],
+    queryKey: ['clients', search, statusFilter, selectedTag, sortBy, page, affiliationFilter],
     queryFn: () => clientsApi.list({
       search: search || undefined,
       status: statusFilter !== 'all' ? statusFilter : undefined,
       tag: selectedTag || undefined,
+      affiliation: affiliationFilter ?? undefined,
       ordering: sortBy,
       page,
       page_size: PAGE_SIZE,
@@ -466,6 +480,66 @@ export default function Clients() {
             )}
           </div>
 
+          {/* Affiliation filter — searchable once the list is long (Settings → Affiliation) */}
+          {(affiliationConfigs as any[]).length > 0 && (
+            <div style={{ position: 'relative' }}>
+              <button
+                className={`filter-pill${affiliationFilter ? ' active' : ''}`}
+                onClick={() => setAffDropdownOpen(o => !o)}
+                style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+              >
+                {affiliationFilter && affMap[affiliationFilter]
+                  ? <><span style={{ width: 7, height: 7, borderRadius: '50%', background: affMap[affiliationFilter].color }} />{affMap[affiliationFilter].name}</>
+                  : 'All Affiliations'}
+                {affiliationFilter
+                  ? <span onClick={e => { e.stopPropagation(); setAffiliationFilter(null); setAffDropdownOpen(false) }}
+                      style={{ fontWeight: 700, fontSize: 14, lineHeight: 1, marginLeft: 2 }}>×</span>
+                  : <span style={{ fontSize: 10, opacity: 0.6 }}>▾</span>}
+              </button>
+              {affDropdownOpen && (
+                <>
+                  <div style={{ position: 'fixed', inset: 0, zIndex: 99 }} onClick={() => { setAffDropdownOpen(false); setAffSearch('') }} />
+                  <div style={{
+                    position: 'absolute', top: '100%', left: 0, zIndex: 100,
+                    background: 'var(--white)', border: '1px solid var(--border)',
+                    boxShadow: 'var(--shadow-lg)', minWidth: 200, marginTop: 4,
+                    maxHeight: 280, overflowY: 'auto',
+                  }}>
+                    {(affiliationConfigs as any[]).length > 6 && (
+                      <div style={{ padding: 8, borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: 'var(--white)' }}>
+                        <input className="finput" autoFocus placeholder="Search affiliations…" value={affSearch}
+                          onChange={e => setAffSearch(e.target.value)} style={{ marginBottom: 0, fontSize: 12 }} />
+                      </div>
+                    )}
+                    <button
+                      onClick={() => { setAffiliationFilter(null); setAffDropdownOpen(false); setAffSearch('') }}
+                      style={{
+                        width: '100%', padding: '9px 14px', textAlign: 'left', background: !affiliationFilter ? 'var(--paper)' : 'none',
+                        border: 'none', cursor: 'pointer', fontSize: 12, fontFamily: "'DM Sans', sans-serif",
+                        color: 'var(--ink)', borderBottom: '1px solid var(--border)',
+                      }}
+                    >All Affiliations</button>
+                    {(affiliationConfigs as any[])
+                      .filter(a => a.name.toLowerCase().includes(affSearch.trim().toLowerCase()))
+                      .map(a => (
+                        <button
+                          key={a.id}
+                          onClick={() => { setAffiliationFilter(a.id); setAffDropdownOpen(false); setAffSearch('') }}
+                          style={{
+                            width: '100%', padding: '9px 14px', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 8,
+                            background: affiliationFilter === a.id ? 'var(--paper)' : 'none',
+                            border: 'none', cursor: 'pointer', fontSize: 12,
+                            fontFamily: "'DM Sans', sans-serif", color: 'var(--ink)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        ><span style={{ width: 8, height: 8, borderRadius: '50%', background: a.color, flexShrink: 0 }} />{a.name}</button>
+                      ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Sort order */}
           <select
             className="fselect"
@@ -538,7 +612,7 @@ export default function Clients() {
                     the browser spreads spare width evenly and "View →" / ✕ drift apart. */}
                 <th>Client</th>
                 <th style={{ width: 120 }}>Status</th>
-                <th style={{ width: 140 }}>Pipeline</th>
+                <th style={{ width: 170 }}>Affiliations</th>
                 <th style={{ width: 160 }}>Tags</th>
                 <th style={{ width: 180 }}>Communication Tags</th>
                 <th style={{ width: 150 }}>Coach</th>
@@ -598,20 +672,23 @@ export default function Clients() {
                     )}
                   </td>
                   <td>
-                    {c.pipeline_stage ? (() => {
-                      const cfg = stageMap[c.pipeline_stage]
-                      const label = cfg?.label || c.pipeline_stage.replace(/_/g, ' ')
-                      const color = cfg?.color || '#1B3A6B'
+                    {/* Up to 2 shown, the rest as "+N" (full list on hover) */}
+                    {(() => {
+                      const list = (c.affiliations || []).map((id: number) => affMap[id]).filter(Boolean)
+                      if (list.length === 0) return <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>
                       return (
-                        <span style={{
-                          display: 'inline-block', fontSize: 11, fontWeight: 600,
-                          padding: '2px 10px', borderRadius: 12,
-                          background: color + '18', color, border: `1px solid ${color}30`,
-                        }}>{label}</span>
+                        <div title={list.map((a: any) => a.name).join(', ')} style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                          {list.slice(0, 2).map((a: any) => (
+                            <span key={a.id} style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600,
+                              padding: '2px 8px', borderRadius: 10, background: a.color + '18', color: a.color,
+                              border: `1px solid ${a.color}30`, whiteSpace: 'nowrap',
+                            }}>{a.name}</span>
+                          ))}
+                          {list.length > 2 && <span style={{ fontSize: 11, color: 'var(--muted)' }}>+{list.length - 2}</span>}
+                        </div>
                       )
-                    })() : (
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>
-                    )}
+                    })()}
                   </td>
                   <td>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>

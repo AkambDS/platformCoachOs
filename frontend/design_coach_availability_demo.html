@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coach Availability Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --navy:#1a2f4e; --navy-2:#24406a; --gold:#b8922e; --cream:#f7f4ef; --card:#fffdf9;
+  --border:#d4ccbf; --line:#e7e0d4; --ink:#1f1d1a; --muted:#6b6459; --faint:#a69e91;
+  --green-bg:#e8f0e9; --green:#2f5a3b; --dot:#2d6a9f; --ring:#8a6a17;
+  --warn-bg:#fbf1e6; --warn:#8a4512; --info-bg:#eef3f8; --info:#1f4e78; --red:#a33a2b;
+  --serif:"Cormorant Garamond",Georgia,serif; --sans:"DM Sans",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--cream);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+/* ---------- demo bar ---------- */
+.demobar{position:sticky;top:0;z-index:20;background:#12233b;color:#fff;display:flex;align-items:center;gap:16px;padding:10px 24px;flex-wrap:wrap}
+.demobar .brand{font-family:var(--serif);font-size:22px;font-weight:600;letter-spacing:.01em}
+.demobar .brand span{color:var(--gold)}
+.seg{display:inline-flex;background:rgba(255,255,255,.08);border-radius:999px;padding:3px}
+.seg button{border:0;background:transparent;color:#cfd7e3;padding:7px 16px;border-radius:999px;font-weight:600;font-size:13px;letter-spacing:.02em}
+.seg button.on{background:#fff;color:var(--navy)}
+.demobar .hint{color:#aab6c7;font-size:13px;flex:1;min-width:200px}
+.demobar .reset{border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;border-radius:6px;padding:6px 12px;font-size:13px}
+
+/* ---------- shared ---------- */
+.wrap{max-width:1184px;margin:0 auto;padding:24px 24px 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin-top:18px}
+.card-h{margin:0 0 14px;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--navy)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{border:0;background:var(--navy);color:#fff;border-radius:6px;padding:10px 18px;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.btn:hover:not(:disabled){background:var(--navy-2)}
+.btn:disabled{background:#c9c3b8}
+.btn.ghost{background:transparent;color:var(--navy);border:1px solid var(--border)}
+.btn.ghost:hover{background:#f1ece3}
+.btn.gold{background:var(--gold)}
+.link{border:0;background:none;color:var(--navy);text-decoration:underline;text-underline-offset:3px;padding:0;font-size:13px}
+.x{border:0;background:none;color:var(--faint);font-size:18px;line-height:1;padding:4px 6px;border-radius:4px}
+.x:hover{color:var(--red);background:#f6e9e6}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+.tag.green{background:var(--green-bg);color:var(--green)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.tag.grey{background:#efebe4;color:var(--muted)}
+.note{border-radius:6px;padding:9px 12px;font-size:13.5px;margin-top:10px;display:flex;gap:8px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+.note.info{background:var(--info-bg);color:var(--info)}
+.note.err{color:var(--red);padding:4px 0}
+.muted{color:var(--muted)}
+.avatar{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:18px;background:#e3eaf4;color:var(--navy);flex:none}
+
+/* ---------- coach header ---------- */
+.back{color:var(--muted);font-size:14px;text-decoration:none}
+.chead{display:flex;gap:16px;align-items:center;margin-top:12px}
+.chead h1{font-family:var(--serif);font-weight:600;font-size:30px;margin:0;line-height:1.1}
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--border);margin-top:20px;overflow-x:auto;scrollbar-width:none}
+.tabs span{padding:10px 0;white-space:nowrap;color:var(--muted);font-size:14px}
+.tabs span.on{color:var(--ink);font-weight:600;border-bottom:2px solid var(--gold);margin-bottom:-1px}
+h2.title{font-family:var(--serif);font-weight:600;font-size:30px;margin:26px 0 4px}
+
+.summary{display:flex;gap:28px;align-items:center;flex-wrap:wrap;padding:14px 20px}
+.summary b{font-size:15px}
+
+/* pending */
+.pending{border-left:4px solid var(--gold)}
+.preq{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.preq:first-of-type{border-top:0;padding-top:0}
+
+/* ---------- add form ---------- */
+.fgrid{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:6px}
+.field.grow{flex:1;min-width:240px}
+.field label,.lbl{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+select,input[type=date],textarea{border:1px solid var(--border);background:#fff;border-radius:6px;padding:8px 10px;min-height:40px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;min-height:40px;align-items:center;border:1px dashed var(--border);border-radius:6px;padding:5px 8px;background:#fff}
+.chip{background:var(--navy);color:#fff;border-radius:999px;padding:3px 6px 3px 12px;font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.chip button{border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:50%;width:20px;height:20px;line-height:1;font-size:12px}
+.placeholder{color:var(--faint);font-size:14px}
+.sub{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.wds{display:flex;gap:6px;flex-wrap:wrap}
+.wd{width:44px;height:40px;border-radius:6px;border:1px solid var(--border);background:#fff;font-weight:600;font-size:13px}
+.wd.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.radio{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.radio input{accent-color:var(--navy);width:16px;height:16px}
+.trow{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.preview{margin-top:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#f6f1e7;border-radius:8px;padding:12px 14px}
+.preview .sw{display:inline-block;width:14px;height:14px;border:2px dashed var(--gold);border-radius:4px;vertical-align:-2px;margin-right:6px}
+
+/* ---------- coach calendar ---------- */
+.calhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.nav{display:flex;gap:6px;align-items:center}
+.nav button{width:34px;height:34px;border-radius:6px;border:1px solid var(--border);background:#fff;font-size:16px}
+.nav button:disabled{opacity:.35}
+.months{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
+.mname{font-family:var(--serif);font-size:21px;font-weight:600;text-align:center;margin:4px 0 8px}
+.grid7{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dow{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--faint);text-align:center;padding-bottom:4px}
+.day{position:relative;height:56px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 0 0;display:flex;flex-direction:column;align-items:center;font-size:14px}
+.day:hover:not(:disabled){border-color:var(--navy)}
+.day.off{background:transparent;border-color:transparent;color:#cdc6ba}
+.day.open{background:var(--green-bg);border-color:#c9dccc;color:var(--green);font-weight:700}
+.day.prev{outline:2px dashed var(--gold);outline-offset:-3px}
+.day.sel{background:var(--navy);border-color:var(--navy);color:#fff}
+.day.focus:not(.sel){box-shadow:0 0 0 2px var(--navy)}
+.day .lab{font-size:10.5px;font-weight:600;line-height:1.1;margin-top:1px}
+.day .td{position:absolute;top:-7px;left:50%;transform:translateX(-50%);font-size:8.5px;letter-spacing:.08em;font-weight:700;background:var(--gold);color:#fff;border-radius:3px;padding:0 4px}
+.mk{position:absolute;bottom:4px;display:flex;gap:3px}
+.mk i{width:7px;height:7px;border-radius:50%;display:block}
+.mk i.s{background:var(--dot)}
+.mk i.p{border:1.5px solid var(--ring)}
+.day.sel .mk i.s{background:#9cc3e6}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:12.5px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sq{width:14px;height:14px;border-radius:3px;display:inline-block;border:1px solid var(--line)}
+.dpanel{margin-top:16px;background:#f9f6f0;border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.dpanel h4{margin:0 0 8px;font-size:15px}
+.dline{display:flex;align-items:center;gap:10px;padding:5px 0;flex-wrap:wrap}
+
+/* ---------- list ---------- */
+.series{border-top:1px solid var(--line);padding:12px 0}
+.series:first-of-type{border-top:0;padding-top:0}
+.series .top{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.series .name{font-weight:600}
+.occ{margin:10px 0 0 4px;border-left:2px solid var(--line);padding-left:14px}
+.occ .dline{font-size:14px}
+.occ .d{width:110px;color:var(--muted)}
+.empty{text-align:center;padding:26px 10px;color:var(--muted)}
+.empty .ic{font-size:30px;color:var(--gold)}
+
+/* ---------- client portal ---------- */
+.phead{background:#fff;border-bottom:1px solid var(--line)}
+.phead .in{max-width:1184px;margin:0 auto;display:flex;align-items:center;gap:28px;padding:14px 24px;flex-wrap:wrap}
+.plogo{font-family:var(--serif);font-size:24px;font-weight:700;color:var(--navy)}
+.pnav{display:flex;gap:22px;flex:1;flex-wrap:wrap}
+.pnav span{color:var(--muted);font-size:14px}
+.pnav span.on{color:var(--ink);font-weight:600;border-bottom:2px solid var(--gold);padding-bottom:2px}
+.sess{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.sess .when{font-size:18px;font-weight:600}
+.banner{margin-top:14px;background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:12px 14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+
+.picker{display:grid;grid-template-columns:260px 1fr 280px;background:#fff;border:1px solid var(--line);border-radius:12px;margin-top:18px;min-height:520px;overflow:hidden}
+.picker>div{padding:24px}
+.pleft{border-right:1px solid var(--line)}
+.pright{border-left:1px solid var(--line);background:#fcfaf6}
+.pleft h3{font-family:var(--serif);font-size:24px;margin:8px 0 2px}
+.kv{margin-top:14px;font-size:14px;color:var(--muted);display:flex;gap:8px}
+.cur{margin-top:20px;background:#f6f1e7;border-radius:8px;padding:12px;font-size:13.5px}
+.pmid h3{margin:0 0 16px;font-size:19px;font-weight:600}
+.cmonth{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:12px}
+.cmonth b{min-width:150px;text-align:center;font-size:16px}
+.cgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:420px;margin:0 auto}
+.cdow{font-size:11px;font-weight:700;letter-spacing:.06em;text-align:center;color:var(--faint)}
+.cday{position:relative;aspect-ratio:1;max-height:52px;min-height:44px;border-radius:50%;border:0;background:transparent;color:#bdb5a8;font-size:15px}
+.cday.av{background:#e7edf6;color:var(--navy);font-weight:700}
+.cday.av:hover{background:#d3dfef}
+.cday.on{background:var(--navy);color:#fff}
+.cday.today::after{content:"";position:absolute;bottom:6px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
+.tz{margin-top:18px;text-align:center;font-size:13px;color:var(--muted)}
+.pright h4{margin:0;font-size:16px}
+.grp{margin-top:16px}
+.grp .lbl{display:block;margin-bottom:8px}
+.slot{display:flex;gap:6px;margin-bottom:8px}
+.slot button{flex:1;height:44px;border-radius:6px;border:1px solid #b9c7da;background:#fff;color:var(--navy);font-weight:700}
+.slot button:hover{border-color:var(--navy)}
+.slot.on .t{background:#5d6b7e;border-color:#5d6b7e;color:#fff}
+.slot.on .r{background:var(--navy);border-color:var(--navy);color:#fff}
+.nothing{max-width:520px;margin:30px auto;text-align:center}
+.nothing textarea{width:100%;min-height:96px;margin:14px 0}
+.sent{max-width:560px;margin:40px auto;text-align:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:36px 28px}
+.sent .ck{width:56px;height:56px;border-radius:50%;background:var(--green-bg);color:var(--green);display:grid;place-items:center;font-size:28px;margin:0 auto 12px}
+.sent h2{font-family:var(--serif);font-size:30px;margin:0 0 8px}
+
+/* ---------- modal / toast ---------- */
+.ov{position:fixed;inset:0;background:rgba(18,35,59,.45);display:grid;place-items:center;z-index:40;padding:16px}
+.mod{background:#fff;border-radius:12px;max-width:460px;width:100%;padding:24px}
+.mod h3{margin:0 0 6px;font-size:18px}
+.mod textarea{width:100%;min-height:80px;margin:8px 0 16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2a38;color:#fff;border-radius:8px;padding:12px 16px;display:flex;gap:16px;align-items:center;z-index:50;max-width:min(680px,calc(100vw - 32px));font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+.toast button{border:0;background:none;color:#f0c96a;font-weight:700;text-decoration:underline}
+
+@media (max-width:900px){
+  .picker{grid-template-columns:1fr}
+  .pleft{border-right:0;border-bottom:1px solid var(--line)}
+  .pright{border-left:0;border-top:1px solid var(--line)}
+}
+@media (max-width:768px){
+  .wrap{padding:16px 16px 90px}
+  .demobar{padding:10px 16px}
+  .demobar .hint{display:none}
+  .months{grid-template-columns:1fr}
+  .months>div:nth-child(n+2){display:none}
+  .day{height:52px}
+  .fgrid .field{flex:1 1 140px}
+  #addBtn{width:100%}
+  .picker>div{padding:18px 16px}
+}
+</style>
+</head>
+<body>
+
+<div class="demobar">
+  <div class="brand">Coach<span>OS</span> <span style="color:#aab6c7;font-family:var(--sans);font-size:13px;font-weight:500">· availability demo</span></div>
+  <div class="seg" role="tablist">
+    <button data-act="view" data-view="coach">Coach: set availability</button>
+    <button data-act="view" data-view="client">Client: portal</button>
+  </div>
+  <div class="hint">Add times as the coach, then switch to the client to pick one.</div>
+  <button class="reset" data-act="reset">Reset demo</button>
+</div>
+<div id="app"></div>
+<div id="modal"></div>
+<div id="toast"></div>
+
+<script>
+/* ======================= helpers ======================= */
+const COACH = 'Jordan Ellis', COACH_FIRST = 'Jordan';
+const CLIENT = 'Maya Chen', CLIENT_FIRST = 'Maya';
+const DUR = 50, STEP = 15, NOTICE_H = 24, HORIZON = 90;
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DOW_LONG = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const ORD = {1:'first',2:'second',3:'third',4:'fourth',5:'last'};
+
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2,'0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const P = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const addD = (s,n) => { const d = P(s); d.setDate(d.getDate()+n); return iso(d); };
+const TODAY = iso(new Date());
+const HEND = addD(TODAY, HORIZON);
+const fmtD = (s, o={weekday:'short',month:'short',day:'numeric'}) => P(s).toLocaleDateString('en-US', o);
+const fmtLong = s => fmtD(s,{weekday:'long',month:'long',day:'numeric'});
+const fmtT = m => { let h=Math.floor(m/60), mm=m%60, ap=h>=12?'pm':'am'; h=h%12||12; return `${h}:${pad(mm)} ${ap}`; };
+const hShort = m => { let h=Math.floor(m/60)%12||12, mm=m%60; return mm?`${h}:${pad(mm)}`:`${h}`; };
+const rShort = (a,b) => { const pa=a>=720?'p':'a', pb=b>=720?'p':'a'; return pa===pb?`${hShort(a)}–${hShort(b)}${pb}`:`${hShort(a)}${pa}–${hShort(b)}${pb}`; };
+const rLong = (a,b) => { const A=fmtT(a), B=fmtT(b); return A.slice(-2)===B.slice(-2) ? `${A.slice(0,-3)}–${B}` : `${A} – ${B}`; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clampD = s => s < TODAY ? TODAY : s > HEND ? HEND : s;
+const monthStart = s => s.slice(0,8)+'01';
+const addM = (ms,n) => { const d=P(ms); d.setMonth(d.getMonth()+n); return iso(d); };
+const nextDow = (from,dow) => { let d=from; while(P(d).getDay()!==dow) d=addD(d,1); return d; };
+const plural = (n,w) => `${n} ${w}${n===1?'':'s'}`;
+const overlap = (a,b,c,d) => Math.max(a,c) < Math.min(b,d) ? [Math.max(a,c), Math.min(b,d)] : null;
+
+/* ======================= recurrence ======================= */
+function genDates(r){
+  if (r.repeat === 'none') return [...r.dates].filter(d => d>=TODAY && d<=HEND).sort();
+  const out = [], end = r.end < HEND ? r.end : HEND;
+  for (let d = r.start < TODAY ? TODAY : r.start; d <= end; d = addD(d,1)) {
+    const x = P(d), dow = x.getDay(), dom = x.getDate();
+    let ok = false;
+    if (r.repeat === 'daily') ok = true;
+    else if (r.repeat === 'weekdays') ok = dow>=1 && dow<=5;
+    else if (r.repeat === 'weekly') ok = r.weekdays.includes(dow);
+    else if (r.repeat === 'monthly') {
+      if (r.monthMode === 'day') ok = dom === r.monthDay;
+      else ok = dow === r.monthDow && (r.monthOrd === 5 ? P(addD(d,7)).getMonth() !== x.getMonth() : Math.ceil(dom/7) === r.monthOrd);
+    }
+    if (ok) out.push(d);
+  }
+  return out;
+}
+function describe(r, times){
+  let s;
+  if (r.repeat === 'none') s = r.dates.length === 1 ? fmtD(r.dates[0]) : `${r.dates.length} picked dates`;
+  else if (r.repeat === 'daily') s = 'Every day';
+  else if (r.repeat === 'weekdays') s = 'Every weekday (Mon–Fri)';
+  else if (r.repeat === 'weekly') {
+    const w = [...r.weekdays].sort((a,b)=>((a+6)%7)-((b+6)%7)).map(i=>DOW[i]);
+    s = 'Every ' + (w.length > 1 ? w.slice(0,-1).join(', ') + ' & ' + w.at(-1) : w[0]);
+  }
+  else s = r.monthMode === 'day' ? `Monthly on day ${r.monthDay}` : `Monthly on the ${ORD[r.monthOrd]} ${DOW_LONG[r.monthDow]}`;
+  return s + ' · ' + times.map(([a,b]) => rLong(a,b)).join(', ');
+}
+
+/* ======================= state ======================= */
+let S;
+function freshForm(){
+  const st = addD(TODAY,1), x = P(st);
+  return { repeat:'none', sel:[], start:st, end:HEND, weekdays:[x.getDay()],
+           monthMode:'nth', monthOrd:Math.min(Math.ceil(x.getDate()/7),4), monthDow:x.getDay(), monthDay:x.getDate(),
+           times:[[600,660]] };
+}
+function addSeries(st, rule, times){
+  const dates = genDates(rule); if (!dates.length) return null;
+  const sid = 's' + (st.nextId++);
+  st.series[sid] = { id:sid, label:describe(rule,times), created:st.nextId };
+  dates.forEach(d => times.forEach(([a,b]) => st.blocks.push({ id:st.nextId++, sid, date:d, start:a, end:b })));
+  return { sid, dates };
+}
+function seed(){
+  const st = { view:S?.view || 'coach', blocks:[], series:{}, sessions:[], pendings:[], nextId:1,
+               form:freshForm(), off:0, focus:null, open:{}, toast:null,
+               client:{ screen:'home', month:null, date:null, time:null, note:'', freeNote:'' }, modal:null };
+  // Every Tue & Thu 6–7 pm for ~2 months
+  const a = addSeries(st, {repeat:'weekly', weekdays:[2,4], start:addD(TODAY,2), end:addD(TODAY,63)}, [[1080,1140]]);
+  // Every Monday 2–4 pm
+  addSeries(st, {repeat:'weekly', weekdays:[1], start:addD(TODAY,2), end:addD(TODAY,56)}, [[840,960]]);
+  // One-off Wednesday morning
+  const wed = nextDow(addD(TODAY,8),3);
+  addSeries(st, {repeat:'none', dates:[wed]}, [[540,720]]);
+  // Monthly — 2nd Saturday
+  addSeries(st, {repeat:'monthly', monthMode:'nth', monthOrd:2, monthDow:6, start:TODAY, end:HEND}, [[600,720]]);
+
+  // Coach's existing bookings
+  st.sessions.push({ id:st.nextId++, own:true, who:CLIENT, title:'One-on-One Coaching', date:nextDow(addD(TODAY,4),5), start:960, dur:DUR });
+  st.sessions.push({ id:st.nextId++, who:'Alex Rivera', date:wed, start:540, dur:DUR });
+  if (a) st.sessions.push({ id:st.nextId++, who:'John Park', date:a.dates[2] || a.dates[0], start:1080, dur:DUR });
+  if (a && a.dates[5]) st.pendings.push({ id:st.nextId++, who:'Priya Shah', date:a.dates[5], start:1080, dur:DUR });
+  return st;
+}
+
+/* ======================= derived ======================= */
+const futureBlocks = () => S.blocks.filter(b => b.date >= TODAY && b.date <= HEND);
+const blocksOn = d => S.blocks.filter(b => b.date === d).sort((x,y) => x.start-y.start);
+const ownSession = () => S.sessions.find(s => s.own);
+const ownPending = () => S.pendings.find(p => p.own);
+function busyOn(d, forClient){
+  const s = S.sessions.filter(x => x.date===d && !(forClient && x.own)).map(x => ({ start:x.start, end:x.start+x.dur, who:x.who, kind:'session' }));
+  const p = S.pendings.filter(x => x.date===d && !x.noTime && !(forClient && x.own)).map(x => ({ start:x.start, end:x.start+x.dur, who:x.who, kind:'pending' }));
+  return [...s, ...p].sort((x,y) => x.start-y.start);
+}
+const whoText = b => b.kind==='session' ? `a session with ${b.who}` : `a pending request from ${b.who}`;
+function blockOverlaps(date, a, b){
+  return busyOn(date).map(x => { const o = overlap(a,b,x.start,x.end); return o && { date, part:o, busy:x }; }).filter(Boolean);
+}
+function formRule(){
+  const F = S.form;
+  return F.repeat === 'none' ? { repeat:'none', dates:F.sel } : { ...F };
+}
+const previewDates = () => genDates(formRule());
+const timesValid = () => S.form.times.every(([a,b]) => b > a);
+function slotsOn(d){
+  const out = new Set(), now = Date.now() + NOTICE_H*3600e3, busy = busyOn(d, true);
+  for (const b of blocksOn(d)) for (let t = b.start; t + DUR <= b.end; t += STEP) {
+    const at = P(d).getTime() + t*60e3;
+    if (at < now) continue;
+    if (busy.some(x => overlap(t, t+DUR, x.start, x.end))) continue;
+    out.add(t);
+  }
+  return [...out].sort((a,b) => a-b);
+}
+function allSlots(){
+  const m = {};
+  [...new Set(futureBlocks().map(b => b.date))].sort().forEach(d => { const s = slotsOn(d); if (s.length) m[d] = s; });
+  return m;
+}
+
+/* ======================= coach view ======================= */
+function coachView(){
+  const F = S.form, prev = previewDates(), prevSet = new Set(prev);
+  const fb = futureBlocks(), dates = [...new Set(fb.map(b=>b.date))].sort();
+  const first = fb.slice().sort((x,y) => x.date.localeCompare(y.date) || x.start-y.start)[0];
+  const ownP = S.pendings.filter(p => p.own);
+
+  let h = `<div class="wrap">
+  <a class="back" href="#" onclick="return false">← Clients</a>
+  <div class="chead"><div class="avatar">MC</div><div>
+    <div class="row"><h1>${CLIENT}</h1><span class="tag green">Active</span><span class="tag grey">Portal</span></div>
+    <div class="muted" style="font-size:14px">maya.chen@example.com · Coach: ${COACH}</div></div></div>
+  <div class="tabs">${['Overview','Goals','Activities','Notes','Files','Invoices','Client Communication','Coach Availability','Portal Permissions']
+      .map(t => `<span class="${t==='Coach Availability'?'on':''}">${t}</span>`).join('')}</div>
+
+  <h2 class="title">Coach Availability</h2>
+  <div class="muted">Add the dates and times ${CLIENT_FIRST} can pick from when rescheduling, up to 3 months ahead. Times when ${COACH_FIRST} is already booked are never offered.</div>
+
+  <div class="card summary">
+    ${dates.length ? `<span>📅 <b>${plural(dates.length,'open date')}</b> · until ${fmtD(dates.at(-1))}</span>
+       <span class="muted">Next open: <b style="color:var(--ink)">${fmtD(first.date)}, ${fmtT(first.start)}</b></span>`
+     : `<span>📅 <b>No open dates yet</b></span><span class="muted">${CLIENT_FIRST} can’t pick a new time until you add some.</span>`}
+  </div>`;
+
+  if (ownP.length) h += `<div class="card pending"><h3 class="card-h">Reschedule request from ${CLIENT_FIRST}</h3>
+    ${ownP.map(p => { const s = ownSession(); return `<div class="preq"><div>
+      <div><b>${CLIENT}</b> asked to move <b>One-on-One Coaching</b> <span class="muted">(${fmtD(s.date)}, ${fmtT(s.start)})</span></div>
+      <div>→ ${p.noTime ? `<b>No time picked</b>` : `Requested: <b>${fmtD(p.date)}, ${fmtT(p.start)}</b>`}</div>
+      ${p.note ? `<div class="muted">Note: “${esc(p.note)}”</div>` : ''}</div>
+      <div class="row">${p.noTime ? '' : `<button class="btn" data-act="confirm" data-id="${p.id}">Confirm</button>`}
+      <button class="btn ghost" data-act="decline" data-id="${p.id}">${p.noTime ? 'Dismiss' : 'Decline'}</button></div></div>`; }).join('')}
+  </div>`;
+
+  // ----- add form -----
+  const tOpts = sel => { let o=''; for (let m=360; m<=1320; m+=15) o += `<option value="${m}"${m===sel?' selected':''}>${fmtT(m)}</option>`; return o; };
+  h += `<div class="card"><h3 class="card-h">Add availability</h3>
+  <div class="fgrid">
+    <div class="field"><label for="rep">Repeat</label>
+      <select id="rep" data-ch="repeat">
+        ${[['none','Does not repeat (pick dates)'],['daily','Every day'],['weekdays','Every weekday (Mon–Fri)'],['weekly','Every week on…'],['monthly','Every month on…']]
+          .map(([v,l]) => `<option value="${v}"${F.repeat===v?' selected':''}>${l}</option>`).join('')}
+      </select></div>
+    ${F.repeat === 'none'
+      ? `<div class="field grow"><label>Dates</label><div class="chips">${F.sel.length
+          ? [...F.sel].sort().map(d => `<span class="chip">${fmtD(d)}<button aria-label="Remove ${fmtD(d)}" data-act="unsel" data-d="${d}">✕</button></span>`).join('')
+          : `<span class="placeholder">Click dates on the calendar below</span>`}</div></div>`
+      : `<div class="field"><label for="st">Starts</label><input id="st" type="date" data-ch="start" min="${TODAY}" max="${HEND}" value="${F.start}"></div>
+         <div class="field"><label for="en">Until</label><input id="en" type="date" data-ch="end" min="${F.start}" max="${HEND}" value="${F.end}"></div>
+         <div class="field"><span class="muted" style="font-size:12.5px;padding-bottom:10px">Max 3 months ahead (${fmtD(HEND)})</span></div>`}
+  </div>`;
+
+  if (F.repeat === 'weekly') h += `<div class="sub"><div class="lbl" style="margin-bottom:8px">Repeat on</div><div class="wds">
+      ${[1,2,3,4,5,6,0].map(i => `<button class="wd${F.weekdays.includes(i)?' on':''}" aria-pressed="${F.weekdays.includes(i)}" data-act="wd" data-i="${i}">${DOW[i]}</button>`).join('')}</div></div>`;
+  if (F.repeat === 'monthly') h += `<div class="sub"><div class="lbl" style="margin-bottom:4px">Repeat on</div>
+      <label class="radio"><input type="radio" name="mm" value="nth" data-ch="monthMode"${F.monthMode==='nth'?' checked':''}> The
+        <select data-ch="monthOrd">${[1,2,3,4,5].map(o => `<option value="${o}"${F.monthOrd===o?' selected':''}>${ORD[o]}</option>`).join('')}</select>
+        <select data-ch="monthDow">${[1,2,3,4,5,6,0].map(i => `<option value="${i}"${F.monthDow===i?' selected':''}>${DOW_LONG[i]}</option>`).join('')}</select>
+        of every month <span class="muted">(e.g. 2nd Tuesday)</span></label>
+      <label class="radio"><input type="radio" name="mm" value="day" data-ch="monthMode"${F.monthMode==='day'?' checked':''}> Day
+        <select data-ch="monthDay">${Array.from({length:31},(_,i)=>i+1).map(n => `<option value="${n}"${F.monthDay===n?' selected':''}>${n}</option>`).join('')}</select>
+        of every month ${F.monthDay>28?`<span class="muted">(skipped in months without day ${F.monthDay})</span>`:''}</label></div>`;
+
+  h += `<div class="sub"><div class="lbl" style="margin-bottom:8px">Times</div>
+    ${F.times.map(([a,b],i) => `<div class="trow">
+      <select aria-label="Start time" data-ch="tstart" data-i="${i}">${tOpts(a)}</select><span class="muted">to</span>
+      <select aria-label="End time" data-ch="tend" data-i="${i}">${tOpts(b)}</select>
+      ${F.times.length>1 ? `<button class="x" aria-label="Remove time" data-act="deltime" data-i="${i}">✕</button>` : ''}
+      ${b<=a ? `<span class="note err">End time must be after start time.</span>` : ''}</div>`).join('')}
+    <button class="link" data-act="addtime">+ Add another time on the same days</button></div>`;
+
+  // preview + warnings
+  const valid = timesValid() && prev.length > 0;
+  if (prev.length) {
+    h += `<div class="preview"><span><span class="sw"></span><b>${describe(formRule(), F.times)}</b>
+      <span class="muted"> · ${fmtD(prev[0])}${prev.length>1?` – ${fmtD(prev.at(-1))}`:''} · ${plural(prev.length,'date')}</span></span>
+      <button id="addBtn" class="btn" data-act="add"${valid?'':' disabled'}>+ Add${prev.length>1?` to ${prev.length} dates`:''}</button></div>`;
+    if (timesValid()) {
+      const ovs = prev.flatMap(d => F.times.flatMap(([a,b]) => blockOverlaps(d,a,b)));
+      if (ovs.length) h += `<div class="note warn">⚠ <div>${ovs.slice(0,4).map(o => `${fmtD(o.date)} · ${rLong(...o.part)} overlaps ${whoText(o.busy)}`).join('<br>')}
+        ${ovs.length>4?`<br>…and ${ovs.length-4} more`:''}<br>Those times won’t be offered to ${CLIENT_FIRST}. You can still add them.</div></div>`;
+      const has = prev.filter(d => blocksOn(d).length);
+      if (has.length) h += `<div class="note info">ⓘ <div>${has.slice(0,3).map(d => `${fmtD(d)} already has ${blocksOn(d).map(b=>rLong(b.start,b.end)).join(', ')}`).join('<br>')}
+        ${has.length>3?`<br>…and ${has.length-3} more dates`:''}<br>The new time is added alongside.</div></div>`;
+    }
+  } else {
+    h += `<div class="preview"><span class="muted">${F.repeat==='none' ? 'Pick one or more dates on the calendar.' : 'No dates match this pattern in the range — adjust the days or dates.'}</span>
+      <button id="addBtn" class="btn" disabled>+ Add</button></div>`;
+  }
+  h += `</div>`;
+
+  // ----- calendar -----
+  const m0 = addM(monthStart(TODAY), S.off), maxOff = (P(HEND).getFullYear()-P(TODAY).getFullYear())*12 + P(HEND).getMonth()-P(TODAY).getMonth() - 2;
+  h += `<div class="card"><div class="calhead"><h3 class="card-h" style="margin:0">Next 3 months</h3>
+    <div class="nav">${F.sel.length ? `<button class="link" style="width:auto;border:0;background:none;margin-right:8px" data-act="clearsel">Clear selection</button>` : ''}
+    <button aria-label="Previous month" data-act="moff" data-n="-1"${S.off<=0?' disabled':''}>‹</button>
+    <button aria-label="Next month" data-act="moff" data-n="1"${S.off>=maxOff?' disabled':''}>›</button></div></div>
+    <div class="months">${[0,1,2].map(i => coachMonth(addM(m0,i), prevSet)).join('')}</div>
+    <div class="legend">
+      <span><i class="sq" style="background:var(--green-bg);border-color:#c9dccc"></i>Open (time shown)</span>
+      <span><i class="sq" style="background:var(--navy)"></i>Selected</span>
+      <span><i class="sq" style="border:2px dashed var(--gold)"></i>Will be added</span>
+      <span><i style="width:8px;height:8px;border-radius:50%;background:var(--dot);display:inline-block"></i>${COACH_FIRST} has a session (any client)</span>
+      <span><i style="width:8px;height:8px;border-radius:50%;border:1.5px solid var(--ring);display:inline-block"></i>Pending request</span>
+    </div>
+    ${dayPanel()}
+  </div>`;
+
+  // ----- list -----
+  const groups = Object.values(S.series).map(s => ({ ...s, blocks: fb.filter(b => b.sid===s.id).sort((x,y)=>x.date.localeCompare(y.date)||x.start-y.start) }))
+    .filter(g => g.blocks.length).sort((a,b) => a.blocks[0].date.localeCompare(b.blocks[0].date));
+  h += `<div class="card"><h3 class="card-h">Upcoming availability</h3>${groups.length ? groups.map(g => {
+      const ds = [...new Set(g.blocks.map(b=>b.date))], booked = g.blocks.filter(b => blockOverlaps(b.date,b.start,b.end).length).length;
+      return `<div class="series"><div class="top"><div>
+        <div class="name">${g.label}</div>
+        <div class="muted" style="font-size:13.5px">${fmtD(ds[0])}${ds.length>1?` – ${fmtD(ds.at(-1))}`:''} · ${plural(ds.length,'date')}
+          ${booked?` <span class="tag warn">⚠ ${booked} partly booked</span>`:''}</div></div>
+        <div class="row"><button class="link" data-act="toggle" data-id="${g.id}">${S.open[g.id]?'Hide dates':'Show dates'}</button>
+        <button class="x" title="Remove all" aria-label="Remove ${g.label}" data-act="rmseries" data-id="${g.id}">✕</button></div></div>
+        ${S.open[g.id] ? `<div class="occ">${g.blocks.map(b => occLine(b)).join('')}</div>` : ''}</div>`;
+    }).join('') : `<div class="empty"><div class="ic">📅</div><b>No availability yet</b><div>Pick a repeat option or click dates, choose a time and press Add. ${CLIENT_FIRST} can only choose from the times you add here.</div></div>`}
+  </div></div>`;
+  return h;
+}
+function occLine(b){
+  const ov = blockOverlaps(b.date, b.start, b.end);
+  return `<div class="dline"><span class="d">${fmtD(b.date)}</span><span>${rLong(b.start,b.end)}</span>
+    ${ov.map(o => `<span class="tag warn">⚠ Partly booked · ${rLong(...o.part)} (${o.busy.kind==='session'?'session with ':'pending · '}${o.busy.who})</span>`).join('')}
+    <button class="x" aria-label="Remove ${fmtD(b.date)} ${rLong(b.start,b.end)}" data-act="rmblock" data-id="${b.id}">✕</button></div>`;
+}
+function coachMonth(ms, prevSet){
+  const x = P(ms), y = x.getFullYear(), m = x.getMonth(), days = new Date(y,m+1,0).getDate();
+  const F = S.form, sel = F.repeat==='none' ? new Set(F.sel) : new Set([F.start]);
+  let h = `<div><div class="mname">${x.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</div><div class="grid7">`;
+  h += DOW.map(d => `<div class="dow">${d.toUpperCase()}</div>`).join('');
+  for (let i=0; i<x.getDay(); i++) h += `<div></div>`;
+  for (let n=1; n<=days; n++){
+    const d = `${y}-${pad(m+1)}-${pad(n)}`, inR = d>=TODAY && d<=HEND, bl = blocksOn(d), bz = busyOn(d);
+    const isSel = sel.has(d) && inR, cls = ['day', !inR&&'off', bl.length&&inR&&'open', isSel&&'sel', prevSet.has(d)&&!isSel&&'prev', S.focus===d&&'focus'].filter(Boolean).join(' ');
+    const lab = !inR ? '' : bl.length===1 ? rShort(bl[0].start,bl[0].end) : bl.length>1 ? `${bl.length} times` : '';
+    const aria = `${fmtLong(d)}${bl.length?`, open ${bl.map(b=>rLong(b.start,b.end)).join(' and ')}`:''}${bz.some(b=>b.kind==='session')?`, ${COACH_FIRST} has a session`:''}${bz.some(b=>b.kind==='pending')?', pending request':''}${isSel?', selected':''}`;
+    h += `<button class="${cls}" data-act="day" data-d="${d}" aria-label="${aria}" aria-pressed="${isSel}"${inR?'':' disabled'}>
+      ${d===TODAY?'<span class="td">TODAY</span>':''}${n}${lab?`<span class="lab">${lab}</span>`:''}
+      ${inR && bz.length ? `<span class="mk">${bz.some(b=>b.kind==='session')?'<i class="s"></i>':''}${bz.some(b=>b.kind==='pending')?'<i class="p"></i>':''}</span>` : ''}</button>`;
+  }
+  return h + `</div></div>`;
+}
+function dayPanel(){
+  const d = S.focus; if (!d) return '';
+  const bl = blocksOn(d), bz = busyOn(d);
+  if (!bl.length && !bz.length) return '';
+  return `<div class="dpanel"><div class="row" style="justify-content:space-between"><h4>${fmtLong(d)}</h4><button class="x" aria-label="Close" data-act="unfocus">✕</button></div>
+    ${bl.length ? bl.map(b => occLine(b)).join('') : `<div class="muted">No availability on this day.</div>`}
+    ${bz.map(b => `<div class="dline muted" style="font-size:13.5px">${b.kind==='session'?'<span style="color:var(--dot)">●</span>':'<span style="color:var(--ring)">○</span>'} ${rLong(b.start,b.end)} · ${b.kind==='session'?'Session with':'Pending request from'} ${b.who}</div>`).join('')}
+  </div>`;
+}
+
+/* ======================= client view ======================= */
+function clientView(){
+  const C = S.client, s = ownSession(), p = ownPending();
+  let h = `<div class="phead"><div class="in"><div class="plogo">Ellis Coaching</div>
+    <div class="pnav"><span>Home</span><span class="on">Sessions</span><span>Goals</span><span>Files</span><span>Messages</span></div>
+    <div class="avatar" style="width:38px;height:38px;font-size:14px;background:#e6efe6;color:var(--green)">MC</div></div></div><div class="wrap">`;
+
+  if (C.screen === 'sent') {
+    return h + `<div class="sent"><div class="ck">✓</div><h2>Request sent</h2>
+      ${p && !p.noTime ? `<div><b>${fmtD(p.date)}, ${fmtT(p.start)}</b> (ET) — waiting for ${COACH_FIRST} to confirm.</div>` : `<div>${COACH_FIRST} will get back to you with a new time.</div>`}
+      <div class="muted" style="margin-top:6px">Your current session (${fmtD(s.date)}, ${fmtT(s.start)}) stays booked until then. You’ll get an email when it’s confirmed.</div>
+      <div style="margin-top:22px"><button class="btn ghost" data-act="chome">Back to sessions</button></div></div></div>`;
+  }
+
+  if (C.screen === 'home') {
+    return h + `<h2 class="title" style="margin-top:6px">Your sessions</h2>
+    <div class="card"><h3 class="card-h">Upcoming</h3>
+      <div class="sess"><div><div class="when">${fmtLong(s.date)} · ${rLong(s.start, s.start+DUR)} <span class="muted" style="font-weight:400;font-size:14px">ET</span></div>
+        <div class="muted">One-on-One Coaching with ${COACH} · Zoom</div></div>
+        <div class="row">${p ? '' : `<button class="btn" data-act="resched">↻ Reschedule</button>`}</div></div>
+      ${p ? `<div class="banner"><span>⏳ Reschedule requested${p.noTime?'':`: <b>${fmtD(p.date)}, ${fmtT(p.start)}</b>`} — waiting for ${COACH_FIRST} to confirm. This session stays booked until then.</span>
+        <button class="link" style="color:var(--warn)" data-act="withdraw">Withdraw request</button></div>` : ''}
+    </div>
+    <div class="card"><h3 class="card-h">Past</h3><div class="muted">${fmtD(addD(TODAY,-7),{weekday:'long',month:'long',day:'numeric'})} · One-on-One Coaching · <span class="tag green">Completed</span></div></div></div>`;
+  }
+
+  // ---- picker ----
+  const slots = allSlots(), openDates = Object.keys(slots).sort();
+  h += `<button class="link" data-act="chome">← Back to sessions</button>
+  <div class="picker"><div class="pleft">
+    <div class="avatar">JE</div>
+    <div class="muted" style="margin-top:12px;font-size:14px">${COACH}</div>
+    <h3>One-on-One Coaching</h3>
+    <div class="kv">⏱ <span>${DUR} min</span></div><div class="kv">📹 <span>Zoom</span></div>
+    <div class="cur"><b>Currently booked:</b><br>${fmtD(s.date)}, ${fmtT(s.start)}<br><span class="muted">Stays booked until ${COACH_FIRST} confirms your new time.</span></div>
+  </div>`;
+
+  if (!openDates.length) {
+    return h + `<div class="pmid" style="grid-column:span 2"><div class="nothing">
+      <h3 style="font-family:var(--serif);font-size:26px;margin-bottom:6px">${COACH_FIRST} hasn’t shared open times yet</h3>
+      <div class="muted">Tell ${COACH_FIRST} when you’re available and they’ll confirm a new time.</div>
+      <textarea id="freeNote" placeholder="e.g. I’m free Mon–Wed after 3pm, or anytime Friday">${esc(C.freeNote)}</textarea>
+      <button class="btn" data-act="nosend">Request reschedule</button></div></div></div></div>`;
+  }
+
+  if (!C.date || !slots[C.date]) { C.date = openDates[0]; C.time = null; }
+  if (!C.month) C.month = monthStart(C.date);
+  const x = P(C.month), y = x.getFullYear(), m = x.getMonth(), days = new Date(y,m+1,0).getDate();
+  const canPrev = C.month > monthStart(TODAY), canNext = addM(C.month,1) <= monthStart(HEND);
+  h += `<div class="pmid"><h3>Select a Date &amp; Time</h3>
+    <div class="cmonth"><div class="nav"><button aria-label="Previous month" data-act="cmon" data-n="-1"${canPrev?'':' disabled'}>‹</button></div>
+      <b>${x.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</b>
+      <div class="nav"><button aria-label="Next month" data-act="cmon" data-n="1"${canNext?'':' disabled'}>›</button></div></div>
+    <div class="cgrid">${DOW.map(d => `<div class="cdow">${d.toUpperCase()}</div>`).join('')}`;
+  for (let i=0; i<x.getDay(); i++) h += `<div></div>`;
+  for (let n=1; n<=days; n++){
+    const d = `${y}-${pad(m+1)}-${pad(n)}`, av = !!slots[d];
+    h += `<button class="cday${av?' av':''}${d===C.date?' on':''}${d===TODAY?' today':''}" ${av?`data-act="cday" data-d="${d}"`:'disabled'}
+      aria-label="${fmtLong(d)}${av?`, ${plural(slots[d].length,'time')} available`:', not available'}" ${av?`title="${plural(slots[d].length,'time')}"`:''}>${n}</button>`;
+  }
+  const monthHas = openDates.some(d => d.startsWith(C.month.slice(0,7)));
+  h += `</div>${monthHas ? '' : `<div class="tz">No open times this month. <button class="link" data-act="cjump">Next available: ${fmtD(openDates.find(d=>d>=C.month)||openDates[0])} →</button></div>`}
+    <div class="tz">🌐 Eastern Time (ET)</div></div>`;
+
+  const ts = slots[C.date] || [];
+  const groups = [['Morning', t => t<720], ['Afternoon', t => t>=720 && t<1020], ['Evening', t => t>=1020]];
+  h += `<div class="pright"><h4>${fmtLong(C.date)}</h4><div class="muted" style="font-size:13px">${plural(ts.length,'time')} available</div>
+    ${groups.map(([g,f]) => { const list = ts.filter(f); return list.length ? `<div class="grp"><span class="lbl">${g}</span>${list.map(t => C.time===t
+      ? `<div class="slot on"><button class="t" data-act="ctime" data-t="${t}">${fmtT(t)}</button><button class="r" data-act="creq">Request</button></div>`
+      : `<div class="slot"><button data-act="ctime" data-t="${t}">${fmtT(t)}</button></div>`).join('')}</div>` : ''; }).join('')}
+  </div></div></div>`;
+  return h;
+}
+
+/* ======================= modal / toast ======================= */
+function renderModal(){
+  const C = S.client;
+  if (!S.modal) { $('#modal').innerHTML = ''; return; }
+  $('#modal').innerHTML = `<div class="ov" data-act="mclose"><div class="mod" role="dialog" aria-modal="true">
+    <h3>Move your session to ${fmtD(C.date)}, ${rLong(C.time, C.time+DUR)} (ET)?</h3>
+    <div class="muted" style="font-size:14px">Your current session stays booked until ${COACH_FIRST} confirms.</div>
+    <label class="lbl" for="note" style="display:block;margin-top:14px">Add a note (optional)</label>
+    <textarea id="note" placeholder="e.g. Works better with my new schedule">${esc(C.note)}</textarea>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-act="mclose">Back</button><button class="btn" data-act="msend">Send request</button></div>
+  </div></div>`;
+  setTimeout(() => $('#note')?.focus(), 0);
+}
+let toastTimer;
+function toast(text, undo){
+  S.toast = { text, undo }; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { S.toast = null; renderToast(); }, 10000);
+}
+function renderToast(){
+  $('#toast').innerHTML = S.toast ? `<div class="toast" role="status"><span>${S.toast.text}</span>${S.toast.undo?'<button data-act="undo">Undo</button>':''}</div>` : '';
+}
+const snap = () => JSON.stringify({ blocks:S.blocks, series:S.series, sessions:S.sessions, pendings:S.pendings });
+
+function render(){
+  $('#app').innerHTML = S.view === 'coach' ? coachView() : clientView();
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
+  renderModal(); renderToast();
+}
+
+/* ======================= events ======================= */
+function syncFromStart(){
+  const F = S.form, x = P(F.start);
+  F.monthDow = x.getDay(); F.monthOrd = Math.min(Math.ceil(x.getDate()/7),4); F.monthDay = x.getDate();
+  if (!F.weekdays.length) F.weekdays = [x.getDay()];
+}
+const A = {
+  view: t => { S.view = t.dataset.view; S.modal = null; window.scrollTo(0,0); },
+  reset: () => { S = seed(); },
+  day: t => {
+    const d = t.dataset.d, F = S.form; S.focus = d;
+    if (F.repeat === 'none') F.sel = F.sel.includes(d) ? F.sel.filter(x => x!==d) : [...F.sel, d];
+    else { F.start = d; if (F.end < d) F.end = HEND; syncFromStart(); }
+  },
+  unsel: t => { S.form.sel = S.form.sel.filter(x => x !== t.dataset.d); },
+  clearsel: () => { S.form.sel = []; },
+  unfocus: () => { S.focus = null; },
+  wd: t => { const i = +t.dataset.i, w = S.form.weekdays; S.form.weekdays = w.includes(i) ? (w.length>1 ? w.filter(x=>x!==i) : w) : [...w, i]; },
+  addtime: () => { const T = S.form.times, last = T.at(-1)[1]; const a = Math.min(last+60, 1260); T.push([a, Math.min(a+60, 1320)]); },
+  deltime: t => { S.form.times.splice(+t.dataset.i, 1); },
+  moff: t => { S.off += +t.dataset.n; },
+  add: () => {
+    const F = S.form, dates = previewDates(); if (!dates.length || !timesValid()) return;
+    const u = snap(), rule = formRule();
+    const sid = 's' + (S.nextId++); S.series[sid] = { id:sid, label:describe(rule, F.times) };
+    dates.forEach(d => F.times.forEach(([a,b]) => S.blocks.push({ id:S.nextId++, sid, date:d, start:a, end:b })));
+    const ov = new Set(dates.filter(d => F.times.some(([a,b]) => blockOverlaps(d,a,b).length))).size;
+    toast(`Added ${F.times.map(([a,b])=>rLong(a,b)).join(', ')} to ${plural(dates.length,'date')}${ov?` · ${ov} overlap${ov===1?'s':''} a booked time — that part won’t be offered`:''}.`, u);
+    const keep = F.times; S.form = freshForm(); S.form.times = keep.map(t => [...t]);
+  },
+  rmblock: t => { const id = +t.dataset.id, b = S.blocks.find(x => x.id===id), u = snap();
+    S.blocks = S.blocks.filter(x => x.id !== id); toast(`Removed ${fmtD(b.date)} · ${rLong(b.start,b.end)}.`, u); },
+  rmseries: t => { const id = t.dataset.id, u = snap(), n = S.blocks.filter(b => b.sid===id && b.date>=TODAY).length;
+    S.blocks = S.blocks.filter(b => !(b.sid===id && b.date>=TODAY)); toast(`Removed “${S.series[id].label}” (${plural(n,'time')}).`, u); },
+  toggle: t => { S.open[t.dataset.id] = !S.open[t.dataset.id]; },
+  undo: () => { if (!S.toast?.undo) return; Object.assign(S, JSON.parse(S.toast.undo)); S.toast = null; },
+  confirm: t => { const p = S.pendings.find(x => x.id === +t.dataset.id), s = ownSession(), u = snap();
+    s.date = p.date; s.start = p.start; S.pendings = S.pendings.filter(x => x !== p);
+    toast(`Confirmed — ${CLIENT_FIRST}’s session is now ${fmtD(p.date)}, ${fmtT(p.start)}. ${CLIENT_FIRST} gets an email.`, u); },
+  decline: t => { const u = snap(); S.pendings = S.pendings.filter(x => x.id !== +t.dataset.id);
+    toast(`Declined — ${CLIENT_FIRST} gets an email with your other open times.`, u); },
+  // client
+  resched: () => { S.client = { ...S.client, screen:'pick', month:null, date:null, time:null, note:'' }; window.scrollTo(0,0); },
+  chome: () => { S.client.screen = 'home'; },
+  cmon: t => { S.client.month = addM(S.client.month, +t.dataset.n); },
+  cjump: () => { const o = Object.keys(allSlots()).sort(), d = o.find(x => x >= S.client.month) || o[0]; S.client.month = monthStart(d); S.client.date = d; S.client.time = null; },
+  cday: t => { S.client.date = t.dataset.d; S.client.time = null; },
+  ctime: t => { const v = +t.dataset.t; S.client.time = S.client.time === v ? null : v; },
+  creq: () => { S.modal = 'confirm'; },
+  mclose: () => { S.modal = null; },
+  msend: () => {
+    const C = S.client;
+    if (!slotsOn(C.date).includes(C.time)) { S.modal = null; C.time = null; toast('That time was just taken — here are the latest times.'); return; }
+    S.pendings.push({ id:S.nextId++, own:true, who:CLIENT, date:C.date, start:C.time, dur:DUR, note:C.note.trim() });
+    S.modal = null; C.screen = 'sent';
+  },
+  nosend: () => { const C = S.client; if (!C.freeNote.trim()) { $('#freeNote').focus(); return; }
+    S.pendings.push({ id:S.nextId++, own:true, who:CLIENT, noTime:true, note:C.freeNote.trim() }); C.freeNote = ''; C.screen = 'sent'; },
+  withdraw: () => { S.pendings = S.pendings.filter(p => !p.own); toast('Request withdrawn. Your session is unchanged.'); },
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t || t.disabled) return;
+  if (t.dataset.act === 'mclose' && e.target !== t && !e.target.closest('button')) return;
+  e.preventDefault(); A[t.dataset.act](t); render();
+});
+document.addEventListener('change', e => {
+  const t = e.target, k = t.dataset.ch; if (!k) return;
+  const F = S.form, v = t.value;
+  if (k === 'repeat') { F.repeat = v; if (v !== 'none' && F.sel.length) { F.start = [...F.sel].sort()[0]; syncFromStart(); } }
+  else if (k === 'start' && v) { F.start = clampD(v); syncFromStart(); if (F.end < F.start) F.end = HEND; }
+  else if (k === 'end' && v) F.end = clampD(v) < F.start ? F.start : clampD(v);
+  else if (k === 'monthMode') F.monthMode = v;
+  else if (k === 'monthOrd') F.monthOrd = +v;
+  else if (k === 'monthDow') F.monthDow = +v;
+  else if (k === 'monthDay') F.monthDay = +v;
+  else if (k === 'tstart') { const i = +t.dataset.i, len = F.times[i][1]-F.times[i][0]; F.times[i] = [+v, Math.min(+v + (len>0?len:60), 1320)]; }
+  else if (k === 'tend') F.times[+t.dataset.i][1] = +v;
+  render();
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'note') S.client.note = e.target.value;
+  if (e.target.id === 'freeNote') S.client.freeNote = e.target.value;
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.modal) { S.modal = null; render(); } });
+
+S = seed(); render();
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { clientsApi, settingsApi, authApi, pipelineApi } from '../../api/client'
 import AppShell from '../../components/layout/AppShell'
 import { useToast } from '../../components/ui'
 import { apiErrorMessage } from '../../lib/apiError'
+import AffiliationPicker from '../../components/AffiliationPicker'
 
 const PHONE_TYPES = ['Mobile', 'Work', 'Home', 'Other']
 
@@ -31,6 +32,10 @@ export default function NewClient() {
     staleTime: 0,
   })
 
+  const { data: affiliationConfigs = [] } = useQuery({
+    queryKey: ['affiliation-configs'],
+    queryFn: () => settingsApi.getAffiliations().then(r => r.data),
+  })
   const { data: leadSourceConfigs = [] } = useQuery({
     queryKey: ['lead-source-configs'],
     queryFn: () => settingsApi.getLeadSources().then(r => r.data),
@@ -48,7 +53,7 @@ export default function NewClient() {
     phone: '', phone_ext: '', phone_type: '',
     phone_2: '', phone_2_ext: '', phone_2_type: '',
     company: '', job_title: '', lead_source: '', referral_name: '', birth_date: '',
-    website: '', linkedin_url: '',
+    website: '', linkedin_url: '', affiliations: [] as number[],
     notes: '', tags: [] as string[], communication_tags: [] as string[],
     status: 'Lead', create_deal: false,
     lead_source_other: '',
@@ -257,6 +262,15 @@ export default function NewClient() {
               <div className="fgroup">
                 <label className="flabel">LinkedIn</label>
                 <input className="finput" placeholder="https://linkedin.com/in/…" value={form.linkedin_url} onChange={e => set('linkedin_url', e.target.value)} />
+              </div>
+              <div className="fgroup">
+                <label className="flabel">Affiliations</label>
+                <AffiliationPicker
+                  options={affiliationConfigs as any[]}
+                  value={form.affiliations}
+                  onChange={ids => set('affiliations', ids)}
+                  emptyHint="None set up yet — the workspace owner adds them in Settings → Affiliation."
+                />
               </div>
             </div>
           </div>
