@@ -1,19 +1,20 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { clientsApi, activitiesApi, invoicesApi, settingsApi, pipelineApi, authApi, libraryApi } from '../../api/client'
 import AppShell from '../../components/layout/AppShell'
 import { Modal, StatusBadge, useToast, EmptyState, displayActivityStatus, STATUS_HEX } from '../../components/ui'
 import { EmailEditModal } from '../../components/EmailEditModal'
-import { InvoiceTables, parseDate as parseInvoiceDate } from '../../components/InvoiceTables'
+import { InvoiceTables } from '../../components/InvoiceTables'
 import { EDITABLE_OFFICE_EXTS, OfficeEditorModal, InlineOfficeViewer } from '../../components/OfficeEditor'
 import SignaturePad from '../../components/SignaturePad'
 import { useAuthStore } from '../../store/auth'
 import { apiErrorMessage } from '../../lib/apiError'
-import AffiliationPicker from '../../components/AffiliationPicker'
+import MultiSelect from '../../components/MultiSelect'
+import StepBar from '../../components/StepBar'
+import ContactFields from '../../components/ContactFields'
 
 const GOAL_STATUSES  = ['active','completed','paused']
-const PHONE_TYPES = ['Mobile', 'Work', 'Home', 'Other']
 // Kept in sync with PLACEHOLDER_HINTS.client_communication in Settings.tsx and the
 // tmpl_vars dict in backend/tasks/email.py's send_client_communication_email.
 // {client_name} substitutes to first name only; {client_email}/{client_address} use the
@@ -2502,6 +2503,9 @@ export default function ClientDetail() {
   const tz: string | undefined = (workspace as any)?.workspace_timezone || undefined
   const [tab, setTab] = useState('Overview')
   const [showActivity, setShowActivity] = useState(false)
+  // New Client's "Schedule first session" lands here with ?schedule=1 — open the form once.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const wantsSchedule = searchParams.get('schedule') === '1'
   const [showGoal, setShowGoal]       = useState(false)
   const [editingGoal, setEditingGoal] = useState<any>(null)
   const [expandedProgress, setExpandedProgress] = useState<Set<string>>(new Set())
@@ -2509,6 +2513,9 @@ export default function ClientDetail() {
   const [searchGoalDate, setSearchGoalDate]   = useState('')
   const [editMode, setEditMode] = useState(false)
   const [editForm, setEditForm] = useState<Client | null>(null)
+  // Edit uses New Client's Contact / Details / Setup layout; every step is open, Save saves all.
+  const [editStep, setEditStep] = useState(1)
+  const [editTried, setEditTried] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showInviteConfirm, setShowInviteConfirm] = useState(false)
@@ -2530,6 +2537,14 @@ export default function ClientDetail() {
     queryKey: ['client', id],
     queryFn: () => clientsApi.get(id!).then(r => r.data),
   })
+  // Open the schedule form once the client (and so its coach) has loaded.
+  useEffect(() => {
+    if (wantsSchedule && client) {
+      setShowActivity(true)
+      searchParams.delete('schedule')
+      setSearchParams(searchParams, { replace: true })
+    }
+  }, [wantsSchedule, client]) // eslint-disable-line
 
   const { data: me } = useQuery({
     queryKey: ['me'],
@@ -2644,35 +2659,26 @@ export default function ClientDetail() {
   })
   const coaches = (teamMembers as any[]).filter((m: any) => m.role === 'coach')
 
-  const [newTagName, setNewTagName] = useState('')
-  const [addingTag, setAddingTag] = useState(false)
-  const handleAddTag = async () => {
-    const name = newTagName.trim()
-    if (!name) return
-    setAddingTag(true)
+  // "+ Create" in the tag dropdowns — workspace owner only (Settings API refuses others).
+  const createTagFor = (kind: 'tags' | 'communication_tags') => async (name: string) => {
     try {
-      await settingsApi.createClientTag({ name, color: '#1B3A6B' })
-      await refetchTags()
-      setEditForm((f: any) => ({ ...f, tags: [...(f?.tags || []), name] }))
-      setNewTagName('')
-    } finally { setAddingTag(false) }
+      if (kind === 'tags') { await settingsApi.createClientTag({ name, color: '#1B3A6B' }); await refetchTags() }
+      else { await settingsApi.createCommunicationTag({ name, color: '#7c4d9f' }); await refetchCommTags() }
+      return name
+    } catch (e) { showToast(apiErrorMessage(e, 'Could not create the tag'), 'error') }
   }
 
-  const [newCommTagName, setNewCommTagName] = useState('')
-  const [addingCommTag, setAddingCommTag] = useState(false)
-  const handleAddCommTag = async () => {
-    const name = newCommTagName.trim()
-    if (!name) return
-    setAddingCommTag(true)
-    try {
-      await settingsApi.createCommunicationTag({ name, color: '#7c4d9f' })
-      await refetchCommTags()
-      setEditForm((f: any) => ({ ...f, communication_tags: [...(f?.communication_tags || []), name] }))
-      setNewCommTagName('')
-    } finally { setAddingCommTag(false) }
-  }
+  useEffect(() => {
+    if (!editMode || !client) return
+    setEditStep(1); setEditTried(false)
+  }, [editMode]) // eslint-disable-line
+  const setEF = (k: string, v: any) => setEditForm((f: any) => ({ ...f, [k]: v }))
 
   const handleSave = async () => {
+    const e: any = editForm || {}
+    if (!(e.first_name || '').trim() || !(e.last_name || '').trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((e.email || '').trim())) {
+      setEditTried(true); setEditStep(1); showToast('Fill in first name, last name and a valid email', 'error'); return
+    }
     try {
       // A cleared date input sends '' — the model's birth_date is a nullable DateField,
       // and DRF rejects '' as "wrong format" for a date, so normalize to null.
@@ -2722,11 +2728,6 @@ export default function ClientDetail() {
       return true
     })
   }, [goalList, searchGoalTitle, searchGoalDate, hasGoalSearch])
-  // Overview widget is a compact summary card, not the full ledger — show only the
-  // 5 most recently created invoices (mixed statuses), with a link to the full list.
-  const top5Invoices: any[] = [...invList]
-    .sort((a, b) => parseInvoiceDate(b.created_at).getTime() - parseInvoiceDate(a.created_at).getTime())
-    .slice(0, 5)
   const noteList: any[] = notesData?.results || notesData || []
   const fileList: any[] = filesData?.results || filesData || []
   const deal: any = dealData?.results?.[0] || dealData?.[0] || null
@@ -2798,12 +2799,7 @@ export default function ClientDetail() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-              {editMode ? (
-                <>
-                  <button className="btn btn-outline btn-sm" onClick={() => setEditMode(false)}>Cancel</button>
-                  <button className="btn btn-dark btn-sm" onClick={handleSave}>Save</button>
-                </>
-              ) : (
+              {!editMode && (
                 <>
                   {/* Portal access is granted/revoked by the workspace owner only (backend: IsBusinessOwner) */}
                   {isOwner && (
@@ -2874,261 +2870,150 @@ export default function ClientDetail() {
                 </div>
 
                 {editMode ? (
-                  <div style={{ padding: '20px 24px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">First Name</label>
-                        <input className="finput" value={ef.first_name || ''} onChange={e => setEditForm((f: any) => ({ ...f, first_name: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Last Name</label>
-                        <input className="finput" value={ef.last_name || ''} onChange={e => setEditForm((f: any) => ({ ...f, last_name: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Email 1</label>
-                        <input className="finput" value={ef.email || ''} onChange={e => setEditForm((f: any) => ({ ...f, email: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Email 2</label>
-                        <input className="finput" value={(ef as any).email_2 || ''} onChange={e => setEditForm((f: any) => ({ ...f, email_2: e.target.value }))} />
-                      </div>
-                    </div>
-                    {/* Phone 1 / Phone 2 — each number+ext+type grouped on its own row
-                        (same pattern as the address street/city/state/zip rows below)
-                        instead of interleaved through the 2-col grid, which scattered
-                        each phone's 3 fields across 2 separate rows out of order. */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px 1fr', gap: '0 16px' }}>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 1</label>
-                        <input className="finput" value={ef.phone || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 1 Ext</label>
-                        <input className="finput" value={(ef as any).phone_ext || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone_ext: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 1 Type</label>
-                        <select className="fselect" value={(ef as any).phone_type || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone_type: e.target.value }))}>
-                          <option value="">Select type…</option>
-                          {PHONE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 2</label>
-                        <input className="finput" value={(ef as any).phone_2 || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone_2: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 2 Ext</label>
-                        <input className="finput" value={(ef as any).phone_2_ext || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone_2_ext: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Phone 2 Type</label>
-                        <select className="fselect" value={(ef as any).phone_2_type || ''} onChange={e => setEditForm((f: any) => ({ ...f, phone_2_type: e.target.value }))}>
-                          <option value="">Select type…</option>
-                          {PHONE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Client Status</label>
-                        <select className="fselect" value={(ef as any).status || 'Lead'} onChange={e => setEditForm((f: any) => ({ ...f, status: e.target.value }))}>
-                          {(statusConfigs as any[]).map((s: any) => <option key={s.label} value={s.label}>{s.label}</option>)}
-                          {(statusConfigs as any[]).length === 0 && <option value="Lead">Lead</option>}
-                        </select>
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Company</label>
-                        <input className="finput" value={ef.company || ''} onChange={e => setEditForm((f: any) => ({ ...f, company: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Job Title</label>
-                        <input className="finput" value={ef.job_title || ''} onChange={e => setEditForm((f: any) => ({ ...f, job_title: e.target.value }))} />
-                      </div>
-                      {(() => {
-                        const KNOWN = (leadSourceConfigs as any[]).map((s: any) => s.label).concat([''])
-                        const cur = (ef as any).lead_source || ''
-                        const isCustom = cur !== '' && !KNOWN.includes(cur)
-                        const dropVal = isCustom ? 'other' : cur
-                        return (
-                          <div className="fgroup" style={{ marginBottom: 14 }}>
-                            <label className="flabel">Lead Source</label>
-                            <select className="fselect" value={dropVal}
-                              onChange={e => setEditForm((f: any) => ({ ...f, lead_source: e.target.value }))}>
+                  <div>
+                    <StepBar step={editStep} onGo={setEditStep} markDone={false} />
+                    <div style={{ padding: '20px 24px 8px' }}>
+                    {(() => {
+                      const e: any = ef
+                      const sectionTitle = (t: string) => <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '.15em', textTransform: 'uppercase', color: 'var(--muted)', margin: '4px 0 14px' }}>{t}</div>
+                      const addr = e.primary_address || {}
+                      const setAddr = (k: string, v: string) => setEditForm((f: any) => ({ ...f, primary_address: { ...(f.primary_address || {}), [k]: v } }))
+                      const KNOWN = (leadSourceConfigs as any[]).map((x: any) => x.label).concat([''])
+                      const curSrc = e.lead_source || ''
+                      const dropSrc = curSrc !== '' && !KNOWN.includes(curSrc) ? 'other' : curSrc
+
+                      if (editStep === 1) return <ContactFields values={e} set={setEF} showErrors={editTried} idPrefix="ec" />
+
+                      if (editStep === 2) return (
+                        <>
+                          {sectionTitle('Work')}
+                          <div className="fgrid">
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-title">Job Title</label>
+                              <input id="ec-title" className="finput" value={e.job_title || ''} onChange={ev => setEF('job_title', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-company">Company</label>
+                              <input id="ec-company" className="finput" value={e.company || ''} onChange={ev => setEF('company', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-web">Website</label>
+                              <input id="ec-web" className="finput" placeholder="company.com" value={e.website || ''} onChange={ev => setEF('website', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-li">LinkedIn</label>
+                              <input id="ec-li" className="finput" placeholder="linkedin.com/in/…" value={e.linkedin_url || ''} onChange={ev => setEF('linkedin_url', ev.target.value)} />
+                            </div>
+                          </div>
+                          {sectionTitle('Address')}
+                          <div className="fgrid" style={{ gridTemplateColumns: '2fr 1fr' }}>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-street">Street Address</label>
+                              <input id="ec-street" className="finput" value={addr.street || ''} onChange={ev => setAddr('street', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-street2">Apt / Suite</label>
+                              <input id="ec-street2" className="finput" value={addr.street2 || ''} onChange={ev => setAddr('street2', ev.target.value)} />
+                            </div>
+                          </div>
+                          <div className="fgrid" style={{ gridTemplateColumns: '2fr 1fr 1fr' }}>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-city">City</label>
+                              <input id="ec-city" className="finput" value={addr.city || ''} onChange={ev => setAddr('city', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-state">State</label>
+                              <input id="ec-state" className="finput" value={addr.state || ''} onChange={ev => setAddr('state', ev.target.value)} />
+                            </div>
+                            <div className="fgroup">
+                              <label className="flabel" htmlFor="ec-zip">Zip Code</label>
+                              <input id="ec-zip" className="finput" value={addr.zip || ''} onChange={ev => setAddr('zip', ev.target.value)} />
+                            </div>
+                          </div>
+                          {sectionTitle('Personal')}
+                          <div className="fgroup" style={{ maxWidth: 260 }}>
+                            <label className="flabel" htmlFor="ec-birth">Birth Date</label>
+                            <input id="ec-birth" className="finput" type="date" value={e.birth_date || ''} onChange={ev => setEF('birth_date', ev.target.value)} />
+                          </div>
+                        </>
+                      )
+
+                      return (
+                        <div className="fgrid">
+                          <div className="fgroup">
+                            <label className="flabel" htmlFor="ec-status">Client Status</label>
+                            <select id="ec-status" className="fselect" value={e.status || 'Lead'} onChange={ev => setEF('status', ev.target.value)}>
+                              {(statusConfigs as any[]).map((x: any) => <option key={x.label} value={x.label}>{x.label}</option>)}
+                              {(statusConfigs as any[]).length === 0 && <option value="Lead">Lead</option>}
+                            </select>
+                          </div>
+                          <div className="fgroup">
+                            <label className="flabel" htmlFor="ec-coach">Assign Coach</label>
+                            <select id="ec-coach" className="fselect" value={e.coach || ''} onChange={ev => setEF('coach', ev.target.value)}>
+                              <option value="">— No coach assigned —</option>
+                              {coaches.map((m: any) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+                            </select>
+                          </div>
+                          <div className="fgroup">
+                            <label className="flabel" htmlFor="ec-source">Lead Source</label>
+                            <select id="ec-source" className="fselect" value={dropSrc} onChange={ev => setEF('lead_source', ev.target.value)}>
                               <option value="">Select source…</option>
-                              {(leadSourceConfigs as any[]).map((s: any) => (
-                                <option key={s.label} value={s.label}>{s.label.charAt(0).toUpperCase() + s.label.slice(1)}</option>
+                              {(leadSourceConfigs as any[]).map((x: any) => (
+                                <option key={x.label} value={x.label}>{x.label.charAt(0).toUpperCase() + x.label.slice(1)}</option>
                               ))}
                             </select>
-                            {dropVal === 'other' && (
-                              // "other" is itself a valid, already-seeded lead source label, so selecting
-                              // it needs no special-casing on change — the previous version cleared
-                              // lead_source to '' here specifically to trigger this box, but dropVal is
-                              // derived FROM lead_source, so clearing it made the dropdown reset to blank
-                              // on the very next render and this box never actually appeared. Left as
-                              // literal "other" (not typed into yet), show the placeholder instead of the
-                              // word "other" sitting in the box.
-                              <input className="finput" style={{ marginTop: 8 }} placeholder="Specify…"
-                                value={cur === 'other' ? '' : cur}
-                                onChange={e => setEditForm((f: any) => ({ ...f, lead_source: e.target.value }))} />
+                            {/* "other" is a seeded label; a typed-in source is stored as its own text. */}
+                            {dropSrc === 'other' && (
+                              <input className="finput" style={{ marginTop: 6 }} aria-label="Other lead source" placeholder="Please specify…"
+                                value={curSrc === 'other' ? '' : curSrc} onChange={ev => setEF('lead_source', ev.target.value)} />
+                            )}
+                            {e.lead_source === 'referral' && (
+                              <input className="finput" style={{ marginTop: 6 }} aria-label="Referred by" placeholder="Referred by…"
+                                value={e.referral_name || ''} onChange={ev => setEF('referral_name', ev.target.value)} />
                             )}
                           </div>
-                        )
-                      })()}
-                      {(ef as any).lead_source === 'referral' && (
-                        <div className="fgroup" style={{ marginBottom: 14 }}>
-                          <label className="flabel">Referred By</label>
-                          <input className="finput" placeholder="Name of the person who referred them"
-                            value={(ef as any).referral_name || ''}
-                            onChange={e => setEditForm((f: any) => ({ ...f, referral_name: e.target.value }))} />
-                        </div>
-                      )}
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Birth Date</label>
-                        <input className="finput" type="date" value={(ef as any).birth_date || ''} onChange={e => setEditForm((f: any) => ({ ...f, birth_date: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Website</label>
-                        <input className="finput" placeholder="https://example.com"
-                          value={(ef as any).website || ''} onChange={e => setEditForm((f: any) => ({ ...f, website: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">LinkedIn</label>
-                        <input className="finput" placeholder="https://linkedin.com/in/…"
-                          value={(ef as any).linkedin_url || ''} onChange={e => setEditForm((f: any) => ({ ...f, linkedin_url: e.target.value }))} />
-                      </div>
-                      <div className="fgroup" style={{ marginBottom: 14 }}>
-                        <label className="flabel">Affiliations</label>
-                        <AffiliationPicker
-                          options={affiliationConfigs as any[]}
-                          value={(ef as any).affiliations || []}
-                          onChange={ids => setEditForm((f: any) => ({ ...f, affiliations: ids }))}
-                          emptyHint={isOwner ? 'None set up yet — add them in Settings → Affiliation.' : 'None set up yet — ask the workspace owner to add them in Settings.'}
-                        />
-                      </div>
-                    </div>
-                    {(() => {
-                      const addr = (ef as any).primary_address || {}
-                      const setAddr = (k: string, v: string) =>
-                        setEditForm((f: any) => ({ ...f, primary_address: { ...(f.primary_address || {}), [k]: v } }))
-                      return (
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 16px' }}>
-                          <div className="fgroup" style={{ marginBottom: 14, gridColumn: '1 / -1' }}>
-                            <label className="flabel">Street Address 1</label>
-                            <input className="finput" value={addr.street || ''} onChange={e => setAddr('street', e.target.value)} placeholder="123 Main St" />
+                          <div className="fgroup">
+                            <span className="flabel">Affiliations</span>
+                            <MultiSelect ariaLabel="Affiliations"
+                              options={(affiliationConfigs as any[]).map((a: any) => ({ value: a.id, label: a.name, color: a.color }))}
+                              value={e.affiliations || []}
+                              onChange={v => setEF('affiliations', v)}
+                              placeholder="Select affiliations…"
+                              emptyHint={isOwner ? 'None set up yet — add them in Settings → Affiliation.' : 'None set up yet — ask the workspace owner to add them in Settings.'} />
                           </div>
-                          <div className="fgroup" style={{ marginBottom: 14, gridColumn: '1 / -1' }}>
-                            <label className="flabel">Street Address 2</label>
-                            <input className="finput" value={addr.street2 || ''} onChange={e => setAddr('street2', e.target.value)} placeholder="Apt, suite, unit, etc. (optional)" />
+                          <div className="fgroup">
+                            <span className="flabel">Client Tags</span>
+                            <MultiSelect ariaLabel="Client tags"
+                              options={(tagConfigs as any[]).map((t: any) => ({ value: t.name, label: t.name, color: t.color }))}
+                              value={e.tags || []}
+                              onChange={v => setEF('tags', v)}
+                              placeholder="Select tags…"
+                              onCreate={isOwner ? createTagFor('tags') : undefined}
+                              emptyHint="No tags yet — the workspace owner adds them in Settings → Tags." />
                           </div>
-                          <div className="fgroup" style={{ marginBottom: 14 }}>
-                            <label className="flabel">City</label>
-                            <input className="finput" value={addr.city || ''} onChange={e => setAddr('city', e.target.value)} placeholder="New York" />
+                          <div className="fgroup">
+                            <span className="flabel">Communication Tags</span>
+                            <MultiSelect ariaLabel="Communication tags"
+                              options={(commTagConfigs as any[]).map((t: any) => ({ value: t.name, label: t.name, color: t.color }))}
+                              value={e.communication_tags || []}
+                              onChange={v => setEF('communication_tags', v)}
+                              placeholder="Select tags…"
+                              onCreate={isOwner ? createTagFor('communication_tags') : undefined}
+                              emptyHint="No tags yet — the workspace owner adds them in Settings → Tags." />
                           </div>
-                          <div className="fgroup" style={{ marginBottom: 14 }}>
-                            <label className="flabel">State</label>
-                            <input className="finput" value={addr.state || ''} onChange={e => setAddr('state', e.target.value)} placeholder="New York" />
-                          </div>
-                          <div className="fgroup" style={{ marginBottom: 14 }}>
-                            <label className="flabel">Zip Code</label>
-                            <input className="finput" value={addr.zip || ''} onChange={e => setAddr('zip', e.target.value)} placeholder="10001" />
+                          <div className="fgroup" style={{ gridColumn: '1 / -1' }}>
+                            <label className="flabel" htmlFor="ec-notes">Notes</label>
+                            <textarea id="ec-notes" className="ftextarea" rows={3} value={e.notes || ''} onChange={ev => setEF('notes', ev.target.value)}
+                              placeholder="Initial context, referral details, coaching goals…" />
                           </div>
                         </div>
                       )
                     })()}
-                    <div className="fgroup">
-                      <label className="flabel">Assign Coach</label>
-                      <select className="fselect" value={(ef as any).coach || ''} onChange={e => setEditForm((f: any) => ({ ...f, coach: e.target.value }))}>
-                        <option value="">— No coach assigned —</option>
-                        {coaches.map((m: any) => (
-                          <option key={m.id} value={m.id}>{m.full_name}</option>
-                        ))}
-                      </select>
                     </div>
-                    <div className="fgroup">
-                      <label className="flabel">Client Tags</label>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                        {(tagConfigs as any[]).map((tc: any) => {
-                          const selected = (ef.tags || []).includes(tc.name)
-                          return (
-                            <button key={tc.name} type="button"
-                              onClick={() => setEditForm((f: any) => ({
-                                ...f,
-                                tags: selected ? f.tags.filter((t: string) => t !== tc.name) : [...(f.tags || []), tc.name]
-                              }))}
-                              style={{
-                                padding: '4px 12px', fontSize: 12, cursor: 'pointer',
-                                fontFamily: "'DM Sans', sans-serif",
-                                border: `1px solid ${tc.color}60`,
-                                background: selected ? tc.color : tc.color + '18',
-                                color: selected ? '#fff' : tc.color,
-                                fontWeight: selected ? 600 : 400,
-                              }}>{tc.name}</button>
-                          )
-                        })}
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                        <input
-                          className="finput"
-                          style={{ flex: 1, fontSize: 12, padding: '5px 10px' }}
-                          placeholder="New tag name…"
-                          value={newTagName}
-                          onChange={e => setNewTagName(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), handleAddTag())}
-                        />
-                        <button type="button" className="btn btn-outline btn-sm" onClick={handleAddTag} disabled={addingTag || !newTagName.trim()}>
-                          {addingTag ? '…' : '+ Add'}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="fgroup">
-                      <label className="flabel">Communication Tags</label>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                        {(commTagConfigs as any[]).map((tc: any) => {
-                          const selected = ((ef as any).communication_tags || []).includes(tc.name)
-                          return (
-                            <button key={tc.name} type="button"
-                              onClick={() => setEditForm((f: any) => ({
-                                ...f,
-                                communication_tags: selected
-                                  ? f.communication_tags.filter((t: string) => t !== tc.name)
-                                  : [...(f.communication_tags || []), tc.name]
-                              }))}
-                              style={{
-                                padding: '4px 12px', fontSize: 12, cursor: 'pointer',
-                                fontFamily: "'DM Sans', sans-serif",
-                                border: `1px solid ${tc.color}60`,
-                                background: selected ? tc.color : tc.color + '18',
-                                color: selected ? '#fff' : tc.color,
-                                fontWeight: selected ? 600 : 400,
-                              }}>{tc.name}</button>
-                          )
-                        })}
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                        <input
-                          className="finput"
-                          style={{ flex: 1, fontSize: 12, padding: '5px 10px' }}
-                          placeholder="New tag name…"
-                          value={newCommTagName}
-                          onChange={e => setNewCommTagName(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), handleAddCommTag())}
-                        />
-                        <button type="button" className="btn btn-outline btn-sm" onClick={handleAddCommTag} disabled={addingCommTag || !newCommTagName.trim()}>
-                          {addingCommTag ? '…' : '+ Add'}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="fgroup">
-                      <label className="flabel">Notes</label>
-                      <textarea
-                        className="ftextarea" rows={3}
-                        value={(ef as any).notes || ''}
-                        onChange={e => setEditForm((f: any) => ({ ...f, notes: e.target.value }))}
-                        placeholder="Initial context, referral source, coaching goals…"
-                      />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '14px 24px', borderTop: '1px solid var(--border)', background: 'var(--paper)' }}>
+                      {editStep > 1 && <button className="btn btn-outline btn-sm" onClick={() => setEditStep(editStep - 1)}>Back</button>}
+                      <span style={{ flex: 1 }} />
+                      {editStep < 3 && <button className="btn btn-outline btn-sm" onClick={() => setEditStep(editStep + 1)}>Next: {['Contact', 'Details', 'Setup'][editStep]}</button>}
                     </div>
                   </div>
                 ) : (
@@ -3161,11 +3046,12 @@ export default function ClientDetail() {
                             const ids: number[] = (client as any).affiliations || []
                             const list = (affiliationConfigs as any[]).filter((a: any) => ids.includes(a.id))
                             return list.length === 0 ? '—' : (
-                              <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              <span style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                                 {list.map((a: any) => (
-                                  <span key={a.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
-                                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: a.color }} />{a.name}
-                                  </span>
+                                  <span key={a.id} style={{
+                                    fontSize: 11, fontWeight: 600, padding: '1px 8px', borderRadius: 10, lineHeight: '18px',
+                                    background: a.color + '1a', color: a.color, border: `1px solid ${a.color}40`,
+                                  }}>{a.name}</span>
                                 ))}
                               </span>
                             )
@@ -3227,38 +3113,6 @@ export default function ClientDetail() {
                 )}
               </div>
 
-              {/* INVOICES */}
-              {canViewInvoices && (
-              <div className="card">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--muted)' }}>
-                    Invoices{invList.length > 5 ? ` (${top5Invoices.length} of ${invList.length})` : ''}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    {invList.length > 5 && (
-                      <button onClick={() => setTab('Invoices')}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--muted)', fontFamily: "'DM Sans', sans-serif" }}>
-                        View all →
-                      </button>
-                    )}
-                    {canEditInvoices && (
-                      <button className="btn btn-dark btn-sm" onClick={() => navigate('/invoices/new', { state: { clientId: id } })}>+ New</button>
-                    )}
-                  </div>
-                </div>
-                {invList.length === 0 ? (
-                  <div style={{ padding: '20px', fontSize: 13, color: 'var(--muted)' }}>No invoices yet.</div>
-                ) : (
-                  <div style={{ padding: 16, overflowX: 'auto' }}>
-                    <InvoiceTables
-                      invoices={top5Invoices} clients={[]} navigate={navigate}
-                      handleRemind={handleRemind} reminding={reminding}
-                      showClientColumn={false}
-                    />
-                  </div>
-                )}
-              </div>
-              )}
 
             </div>
 

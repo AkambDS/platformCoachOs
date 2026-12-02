@@ -1,5 +1,11 @@
 # Design — Coach Availability v2 (date-wise availability + Calendly-style reschedule picker)
 
+> **2026-11-22: superseded in scope by `design_scheduling.md`** (the complete scheduling module:
+> booking, invitations to many clients, standard + client-specific availability, connected
+> calendars with override, rescheduling policy). This document's date-by-date picker, slot rules,
+> client reschedule page and permission are reused there. Its "no new bookings" and "no Google
+> Calendar" decisions are reversed. Read `design_scheduling.md` first.
+
 **Status:** design approved, not built. **Date:** 2026-11-11 (rev. 4: pick date + time; "suggest your time" built but hidden; old weekly model deleted).
 **Related:** `calendar.md`, which holds the existing reschedule, pending-request and
 confirm flow that this builds on.
