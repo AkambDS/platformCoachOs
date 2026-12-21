@@ -233,6 +233,13 @@ for i in $(seq 1 30); do
 done
 echo "  backend: $st"
 
+# Recreating the backend gives it a new container IP. nginx.conf now resolves it at
+# request time, but reload anyway (zero-downtime) so a server still running an older
+# nginx.conf can't keep proxying /api/ to the dead IP (incident 2026-12-21).
+if [ "$ENV" = "prod" ] && { [ $B -eq 1 ] || [ $COMP -eq 1 ]; }; then
+  $DC exec -T nginx nginx -s reload && echo "  nginx: reloaded" || yellow "  nginx reload failed — run: $DC restart nginx"
+fi
+
 # ── 7. Health check ─────────────────────────────────────────────────────────
 hdr "7. Health check"
 if SINCE=10m "$ROOT/ops/postdeploy_health.sh" "$ENV"; then

@@ -20,11 +20,13 @@ if [ "$ENV" = "prod" ]; then
   DC="docker compose -f docker-compose.prod.yml"
   BACKEND=backend; CELERY="celery celery-beat"; FRONTEND=frontend; NGINX=nginx
   URLS="https://coachos.rass-consulting.com/ https://coachos.rass-consulting.com/login https://coachos.rass-consulting.com/client-portal"
+  API_URL="https://coachos.rass-consulting.com/api/auth/login/"   # via nginx → backend
   ONESHOT="frontend"          # copies the built SPA into a volume, then exits 0
 else
   DC="docker compose"
   BACKEND=api; CELERY="celery_worker celery_beat"; FRONTEND=frontend; NGINX=""
   URLS="http://localhost:5173/ http://localhost:8000/django-admin/login/"
+  API_URL="http://localhost:8000/api/auth/login/"
   ONESHOT="migrate"
 fi
 
@@ -74,6 +76,25 @@ for u in $URLS; do
   else red "  $code  $u ❌"; HARD_FAIL=1; fi
 done
 
+# The pages above are served by nginx itself, so they pass even when nginx can't reach
+# the backend (incident 2026-12-21: pages 200, every login failed). This makes a real API
+# call: GET on the login endpoint must come back from Django as JSON (405 Method Not
+# Allowed). nginx's own 502/504 error pages are HTML, the SPA fallback is HTML.
+hdr "API (through nginx → backend)"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  res="$(curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type}' "$API_URL")" || true
+  code="${res%% *}"; ctype="${res#* }"
+  [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 500 ] && [[ "$ctype" == application/json* ]] && break
+  sleep 5
+done
+if [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 500 ] && [[ "$ctype" == application/json* ]]; then
+  green "  $code  $API_URL (JSON from Django) ✅"
+else
+  red "  ${code:-000}  $API_URL — the API isn't answering (${ctype:-no response}) ❌"
+  [ -n "$NGINX" ] && red "     login is broken. If the backend is healthy: $DC exec nginx nginx -s reload"
+  HARD_FAIL=1
+fi
+
 # ── 3. App-level checks (DB, versions == lock, broker, worker, tenancy) ────
 hdr "DEPLOY CHECK (manage.py deploy_check)"
 out="$($DC exec -T "$BACKEND" python manage.py deploy_check 2>&1)"; rc=$?
@@ -82,7 +103,7 @@ echo "$out" | grep -vE '^time=|djstripe|^INFOS:|^System check|^\?: |HINT|^$'
 
 # ── 4. Logs (warnings) ──────────────────────────────────────────────────────
 BLOGS="$(logs $BACKEND)"
-scan "BACKEND errors"   "$(echo "$BLOGS" | grep -iE 'error|exception|traceback|critical' | grep -viE 'djstripe|STRIPE_' | tail -30)"
+scan "BACKEND errors"   "$(echo "$BLOGS" | grep -iE 'error|exception|traceback|critical' | grep -viE 'djstripe|STRIPE_|\[entrypoint\] Starting|--error-logfile' | tail -30)"
 scan "BACKEND 500s"     "$(echo "$BLOGS" | grep -E '" 5[0-9][0-9] ' | tail -20)"
 scan "CELERY errors"    "$(logs $CELERY | grep -vE '\| +\. tasks\.' | grep -iE 'error|critical|traceback|failed|VersionMismatch' | tail -30)"
 hdr "CELERY succeeded (last 10)"

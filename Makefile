@@ -47,12 +47,19 @@ deploy:
 	$(COMPOSE) build frontend
 	$(COMPOSE) up -d --force-recreate frontend
 	$(COMPOSE) up -d
+	$(COMPOSE) exec -T nginx nginx -s reload
 
 # Backend-only deploy — skips frontend build (fastest, use when only backend changed)
 deploy-backend:
 	git pull
 	$(COMPOSE) build backend celery celery-beat
 	$(COMPOSE) up -d
+	$(COMPOSE) exec -T nginx nginx -s reload
+
+# nginx keeps the old backend IP if it runs an older nginx.conf — reload after any manual
+# `docker compose ... up -d --build` (zero-downtime)
+reload-nginx:
+	$(COMPOSE) exec -T nginx nginx -t && $(COMPOSE) exec -T nginx nginx -s reload
 
 # Deploy frontend only — build locally, push dist to EC2 via rsync
 # Usage from your Mac: make deploy-frontend HOST=ubuntu@<ec2-ip>  (repo lives at ~/platformCoachOs on EC2)
@@ -100,4 +107,4 @@ backup:
 	$(COMPOSE) exec db pg_dump -U coachos coachos | gzip > backup_$(shell date +%Y%m%d_%H%M%S).sql.gz
 	@echo "Backup saved."
 
-.PHONY: status up down restart deploy deploy-plan deploy-safe health rollback logs logs-api logs-celery logs-nginx logs-all shell migrate createsuperuser backup
+.PHONY: reload-nginx status up down restart deploy deploy-plan deploy-safe health rollback logs logs-api logs-celery logs-nginx logs-all shell migrate createsuperuser backup
