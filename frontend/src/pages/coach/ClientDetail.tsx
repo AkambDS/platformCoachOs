@@ -13,6 +13,7 @@ import { apiErrorMessage } from '../../lib/apiError'
 import MultiSelect from '../../components/MultiSelect'
 import StepBar from '../../components/StepBar'
 import ContactFields from '../../components/ContactFields'
+import PastSessionNote, { isPastLocal, type PastStatus } from '../../components/PastSessionNote'
 
 const GOAL_STATUSES  = ['active','completed','paused']
 // Kept in sync with PLACEHOLDER_HINTS.client_communication in Settings.tsx and the
@@ -180,6 +181,9 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
   const [repeatEnd, setRepeatEnd] = useState<'never'|'date'>('never')
   const [repeatUntil, setRepeatUntil] = useState('')
   const [sendConfirmation, setSendConfirmation] = useState(true)
+  const [pastStatus, setPastStatus] = useState<PastStatus>('completed')
+  const isPast = isPastLocal(date && startTime ? `${date}T${startTime}` : '')
+  const confirmOn = sendConfirmation && !isPast
   const [emailTemplateId, setEmailTemplateId] = useState('')
   const [showEmailEdit, setShowEmailEdit] = useState(false)
   const [showEmailPreview, setShowEmailPreview] = useState(false)
@@ -200,7 +204,7 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
     const end_at = resolvedEndDate && resolvedEnd ? `${resolvedEndDate}T${resolvedEnd}` : ''
     if (!form.title || !start_at) return
     setSaving(true)
-    const payload: any = { ...form, client: clientId, coach: coachId || undefined, start_at: toUTC(start_at), end_at: toUTC(end_at), send_confirmation: sendConfirmation, email_template_id: emailTemplateId }
+    const payload: any = { ...form, client: clientId, coach: coachId || undefined, start_at: toUTC(start_at), end_at: toUTC(end_at), send_confirmation: confirmOn, email_template_id: emailTemplateId, ...(isPast ? { status: pastStatus } : {}) }
     if (repeat !== 'none') {
       payload.repeat = repeat
       payload.repeat_until = (repeatEnd === 'date' && repeatUntil) ? repeatUntil : null
@@ -209,7 +213,7 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
       await activitiesApi.create(payload)
       qc.invalidateQueries({ queryKey: ['client-activities', clientId] })
       qc.invalidateQueries({ queryKey: ['activities'] })
-      onSaved(sendConfirmation)
+      onSaved(confirmOn)
     } catch (err: any) {
       const detail = err?.response?.data
       alert(typeof detail === 'string' ? detail : detail ? Object.values(detail).flat().join(' ') : 'Failed to save')
@@ -337,8 +341,9 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
         )}
       </div>
 
-      {/* Confirmation */}
-      <div style={{ marginTop: 4, padding: '12px 14px', background: 'var(--paper)', border: '1px solid var(--border)', borderRadius: 6 }}>
+      {/* Confirmation — replaced by the past-date note when the start has passed */}
+      {isPast && <PastSessionNote value={pastStatus} onChange={setPastStatus} isSeries={repeat !== 'none'} />}
+      <div style={{ display: isPast ? 'none' : undefined, marginTop: 4, padding: '12px 14px', background: 'var(--paper)', border: '1px solid var(--border)', borderRadius: 6 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <input id="cd_send_conf" type="checkbox" checked={sendConfirmation}
             onChange={e => setSendConfirmation(e.target.checked)}
@@ -353,13 +358,13 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
           <span>An automatic reminder will be sent to the client <strong style={{ color: 'var(--ink)' }}>24 hours</strong> before the session.</span>
         </div>
       </div>
-      {sendConfirmation && genericTemplates.length > 0 && confirmationTemplates.length === 0 && (
+      {confirmOn && genericTemplates.length > 0 && confirmationTemplates.length === 0 && (
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
           No saved template is assigned to Booking Confirmation yet — open Settings → Generic Templates,
           edit (or create) one, and assign it to "Booking Confirmation" to make it selectable here.
         </div>
       )}
-      {sendConfirmation && confirmationTemplates.length > 0 && (
+      {confirmOn && confirmationTemplates.length > 0 && (
         <div className="fgroup" style={{ marginTop: 10 }}>
           <label className="flabel">Email template</label>
           <select className="fselect" value={emailTemplateId} onChange={e => setEmailTemplateId(e.target.value)}>
@@ -370,7 +375,7 @@ function NewActivityModal({ clientId, defaultCoachId, clientName, onClose, onSav
           </select>
         </div>
       )}
-      {sendConfirmation && (
+      {confirmOn && (
         <div style={{ display: 'flex', gap: 16, marginTop: 10 }}>
           <button type="button" onClick={() => setShowEmailPreview(true)}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#2d6a9f', fontSize: 12, fontWeight: 600, padding: 0 }}>

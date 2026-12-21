@@ -321,17 +321,22 @@ _EMAIL_DIAG_CATEGORIES = [
     EmailLog.Category.ACTIVITY_RESCHEDULE,
     EmailLog.Category.ACTIVITY_CANCELLATION,
 ]
+_EMAIL_DIAG_MAX = 500
 
 
 @api_view(["GET"])
 @permission_classes([IsPlatformAdmin])
 def workspace_email_diagnostics(request, pk):
-    """GET /api/superadmin/workspaces/{pk}/email-diagnostics/?limit=50
+    """GET /api/superadmin/workspaces/{pk}/email-diagnostics/?days=90
 
     One row per scheduled session (Activity) in this workspace, with the full
     schedule → email-sent → client-response timeline needed to troubleshoot a
     "client never got the email" / "confirmation status looks wrong" report
     without SSHing into the box.
+
+    Window: sessions whose start time is within the last `days` days (default 90,
+    i.e. 3 months; allowed 1–365) plus all upcoming ones, newest start first.
+    Capped at _EMAIL_DIAG_MAX rows; `truncated` tells the UI when the cap was hit.
     """
     try:
         ws = Workspace.objects.get(pk=pk)
@@ -339,15 +344,20 @@ def workspace_email_diagnostics(request, pk):
         return Response({"detail": "Not found."}, status=404)
 
     try:
-        limit = min(int(request.GET.get("limit", 50)), 200)
+        days = max(1, min(int(request.GET.get("days", 90)), 365))
     except (TypeError, ValueError):
-        limit = 50
+        days = 90
+    now = timezone.now()
+    since = now - timedelta(days=days)
 
-    activities = (
-        Activity.objects.filter(workspace=ws)
+    qs = (
+        Activity.objects.filter(workspace=ws, start_at__gte=since)
         .select_related("client", "coach")
-        .order_by("-created_at")[:limit]
+        .order_by("-start_at")
     )
+    activities = list(qs[:_EMAIL_DIAG_MAX + 1])
+    truncated = len(activities) > _EMAIL_DIAG_MAX
+    activities = activities[:_EMAIL_DIAG_MAX]
     activity_ids = [str(a.id) for a in activities]
 
     emails_by_activity: dict[str, list] = {}
@@ -361,6 +371,21 @@ def workspace_email_diagnostics(request, pk):
             "sent_at":         log.sent_at.isoformat(),
         })
 
+    def is_series_repeat(a):
+        # Repeats of a weekly/monthly series never get their own confirmation — the
+        # client is confirmed once, on the first session (activities/serializers.py).
+        return bool(a.recurrence_id) and str(a.recurrence_id) != str(a.id)
+
+    def needs_attention(a):
+        """A confirmation was actually due but none was recorded."""
+        return bool(
+            a.client and a.client.email
+            and a.status != "cancelled"
+            and not a.confirmation_sent_at
+            and a.start_at > a.created_at          # entered before it happened
+            and not is_series_repeat(a)
+        )
+
     def rsvp_method(a):
         if a.client_rsvp_synced_at:
             return "google_calendar"
@@ -370,6 +395,9 @@ def workspace_email_diagnostics(request, pk):
 
     return Response({
         "workspace": {"id": str(ws.id), "name": ws.name},
+        "days":      days,
+        "since":     since.isoformat(),
+        "truncated": truncated,
         "activities": [{
             "id":                    str(a.id),
             "title":                 a.title,
@@ -390,6 +418,10 @@ def workspace_email_diagnostics(request, pk):
             "client_rsvp_status":    a.client_rsvp_status,
             "client_rsvp_synced_at": a.client_rsvp_synced_at.isoformat() if a.client_rsvp_synced_at else None,
             "rsvp_method":           rsvp_method(a),
+            "is_past":               a.start_at <= now,
+            "entered_after_start":   a.start_at <= a.created_at,
+            "is_series_repeat":      is_series_repeat(a),
+            "needs_attention":       needs_attention(a),
             "emails":                emails_by_activity.get(str(a.id), []),
         } for a in activities],
     })
@@ -424,6 +456,13 @@ def workspace_resend_email(request, pk, activity_id):
     )
     category = request.data.get("category")
     activity_id = str(activity.id)
+    # Never email a client about a session that has already started (same rule the
+    # email tasks enforce — see tasks/email.py::_session_already_started).
+    if activity.start_at and activity.start_at <= timezone.now():
+        return Response(
+            {"detail": "This session has already taken place — session emails aren't sent after the start time."},
+            status=400,
+        )
     if category == "confirmation":
         send_activity_confirmation_email.delay(activity_id)
     elif category == "reminder_24h":

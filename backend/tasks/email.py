@@ -664,6 +664,20 @@ def retry_pending_invites():
     return sent
 
 
+def _session_already_started(activity, kind: str) -> bool:
+    """Client session emails (confirmation, reminder, reschedule, cancellation) are only
+    sent for sessions that haven't started yet. A session entered after the fact (e.g. a
+    coach logging past sessions, or a weekly series back-dated) must never email the
+    client about a date that has already passed — and since nothing is sent, nothing is
+    written to EmailLog either. Applies to every path: booking, Celery beat reminders,
+    edits, and the Superadmin "Resend" support tool."""
+    from django.utils import timezone
+    if activity.start_at and activity.start_at <= timezone.now():
+        logger.info(f"Skipping {kind} email for activity {activity.id}: session start {activity.start_at.isoformat()} is in the past")
+        return True
+    return False
+
+
 @shared_task(name="tasks.email.send_activity_confirmation_email")
 def send_activity_confirmation_email(activity_id: str):
     from apps.activities.models import Activity
@@ -673,6 +687,8 @@ def send_activity_confirmation_email(activity_id: str):
         client = activity.client
         if not client.email:
             logger.warning(f"No email for client on activity {activity_id}")
+            return
+        if _session_already_started(activity, "confirmation"):
             return
 
         workspace  = activity.workspace
@@ -802,6 +818,8 @@ def send_activity_reminder_email(activity_id: str, hours_before: int = 24):
         client = activity.client
         if not client.email or activity.status != "scheduled":
             return
+        if _session_already_started(activity, f"{hours_before}h reminder"):
+            return
 
         workspace   = activity.workspace
         dt          = _fmt_dt_human(activity.start_at, getattr(workspace, "workspace_timezone", ""))
@@ -927,6 +945,8 @@ def send_activity_reschedule_email(activity_id: str):
         client = activity.client
         if not client.email:
             return
+        if _session_already_started(activity, "reschedule"):
+            return
 
         workspace   = activity.workspace
         dt          = _fmt_dt_human(activity.start_at, getattr(workspace, "workspace_timezone", ""))
@@ -1040,6 +1060,8 @@ def send_activity_cancellation_email(activity_id: str):
         activity = Activity.objects.select_related("client", "coach", "workspace").get(id=activity_id)
         client = activity.client
         if not client.email:
+            return
+        if _session_already_started(activity, "cancellation"):
             return
 
         workspace   = activity.workspace

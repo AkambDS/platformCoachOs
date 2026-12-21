@@ -162,6 +162,8 @@ export const activitiesApi = {
   patch:        (id: string, d: any) => api.patch(`/api/activities/${id}/`, d),
   delete:       (id: string)         => api.delete(`/api/activities/${id}/`),
   markMissed:      (id: string) => api.post(`/api/activities/${id}/missed/`),
+  needsUpdate:     ()           => api.get('/api/activities/needs-update/'),
+  bulkStatus:      (ids: string[], status: 'completed' | 'missed') => api.post('/api/activities/bulk-status/', { ids, status }),
   markComplete:    (id: string) => api.patch(`/api/activities/${id}/`, { status: 'completed' }),
   markLate:        (id: string) => api.patch(`/api/activities/${id}/`, { status: 'late' }),
   markRescheduled: (id: string) => api.patch(`/api/activities/${id}/`, { status: 'rescheduled' }),
@@ -225,7 +227,7 @@ export const adminApi = {
   workspaceActivity: (id: string)           => api.get(`/api/superadmin/workspaces/${id}/activity/`),
   workspaceErrors:   (id: string)           => api.get(`/api/superadmin/workspaces/${id}/errors/`),
   workspaceAuditLog: (id: string)           => api.get(`/api/superadmin/workspaces/${id}/audit-log/`),
-  workspaceEmailDiagnostics: (id: string)   => api.get(`/api/superadmin/workspaces/${id}/email-diagnostics/`),
+  workspaceEmailDiagnostics: (id: string, days = 90) => api.get(`/api/superadmin/workspaces/${id}/email-diagnostics/`, { params: { days } }),
   resendActivityEmail: (wsId: string, activityId: string, category: string) =>
     api.post(`/api/superadmin/workspaces/${wsId}/activities/${activityId}/resend-email/`, { category }),
   pipelineStages:  (id: string)             => api.get(`/api/superadmin/workspaces/${id}/pipeline-stages/`),

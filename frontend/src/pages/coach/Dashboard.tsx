@@ -6,6 +6,7 @@ import { useAuthStore } from "../../store/auth"
 import AppShell from "../../components/layout/AppShell"
 import { PageHeader, StatusBadge } from "../../components/ui"
 import WelcomeModal from "../../components/WelcomeModal"
+import PastSessionsPrompt from "../../components/PastSessionsPrompt"
 import { useTour } from "../../hooks/useTour"
 import { DEMO_START_TOUR_KEY } from "../../constants/demo"
 
@@ -414,6 +415,7 @@ export default function Dashboard() {
       />
 
       <div className="page-body">
+        <PastSessionsPrompt />
         {isOwner ? <OwnerDashboard /> : <CoachDashboard />}
       </div>
     </AppShell>

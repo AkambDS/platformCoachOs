@@ -55,6 +55,8 @@ def _generate_series(parent: Activity, repeat: str, repeat_until):
     else:
         end_date = parent.start_at.date() + relativedelta(years=1)
 
+    from django.utils import timezone
+    now = timezone.now()
     to_create   = []
     current_start = parent.start_at + delta
     while current_start.date() <= end_date:
@@ -64,7 +66,12 @@ def _generate_series(parent: Activity, repeat: str, repeat_until):
             client        = parent.client,
             activity_type = parent.activity_type,
             title         = parent.title,
-            status        = Activity.Status.SCHEDULED,
+            # A series entered after the fact: repeats that have already happened take
+            # the first session's Completed status (set from the "date has passed" note
+            # in the booking form); repeats still ahead stay Scheduled.
+            status        = (Activity.Status.COMPLETED
+                             if parent.status == Activity.Status.COMPLETED and current_start <= now
+                             else Activity.Status.SCHEDULED),
             start_at      = current_start,
             end_at        = (current_start + duration) if duration else None,
             location      = parent.location,
@@ -149,6 +156,11 @@ class ActivitySerializer(WorkspaceScopedSerializerMixin, serializers.ModelSerial
             if new_status in (Activity.Status.COMPLETED, Activity.Status.MISSED) and start and start > timezone.now():
                 raise serializers.ValidationError(
                     {"status": "A session can only be marked Completed or Missed once it has started."})
+        elif not self.instance and new_status in (Activity.Status.COMPLETED, Activity.Status.MISSED) \
+                and start and start > timezone.now():
+            # New session saved as Completed/Missed (booking form's "date has passed" note).
+            raise serializers.ValidationError(
+                {"status": "A session can only be saved as Completed or Missed if its start time has passed."})
         return super().validate(attrs)
 
     def create(self, validated_data):

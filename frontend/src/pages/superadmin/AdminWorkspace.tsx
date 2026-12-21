@@ -72,17 +72,20 @@ export default function AdminWorkspace() {
     enabled: !!id && tab === 'audit',
   })
 
-  const { data: emailDiag } = useQuery({
-    queryKey: ['admin', 'workspace', id, 'email-diagnostics'],
-    queryFn: () => adminApi.workspaceEmailDiagnostics(id!).then(r => r.data),
+  // Period shown on the Email Diagnostics tab: sessions starting within the last N days
+  // (plus upcoming ones). Default 3 months.
+  const [emailDays, setEmailDays] = useState(90)
+  const { data: emailDiag, isFetching: emailDiagLoading } = useQuery({
+    queryKey: ['admin', 'workspace', id, 'email-diagnostics', emailDays],
+    queryFn: () => adminApi.workspaceEmailDiagnostics(id!, emailDays).then(r => r.data),
     enabled: !!id,
   })
   const emailActivities: any[] = emailDiag?.activities || []
-  // Flags a session as worth a look: the client has an email on file, the session
-  // wasn't cancelled, but no confirmation email ever recorded as sent.
-  const emailIssueCount = emailActivities.filter(
-    (a) => a.client_email && a.status !== 'cancelled' && !a.confirmation_sent_at
-  ).length
+  // Flags a session as worth a look only when a confirmation was actually due and none
+  // was recorded (computed server-side as `needs_attention`): client has an email, not
+  // cancelled, entered BEFORE the session started, and not a repeat in a series (repeats
+  // are confirmed once, via the first session).
+  const emailIssueCount = emailActivities.filter((a) => a.needs_attention).length
 
   const [expandedError, setExpandedError] = useState<number | null>(null)
   const [expandedEmailRow, setExpandedEmailRow] = useState<string | null>(null)
@@ -96,6 +99,8 @@ export default function AdminWorkspace() {
       // send before pulling fresh EmailLog rows.
       setTimeout(() => qc.invalidateQueries({ queryKey: ['admin', 'workspace', id, 'email-diagnostics'] }), 2500)
     },
+    // e.g. the server refuses a session that has already started.
+    onError: (err: any) => window.alert(err?.response?.data?.detail || 'Could not queue the email.'),
   })
 
   const patchWs = useMutation({
@@ -483,14 +488,26 @@ export default function AdminWorkspace() {
              never got the email" report without SSHing into the box. */}
         {tab === 'email' && (
           <div>
-            <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
-              Latest {emailActivities.length} scheduled session{emailActivities.length !== 1 ? 's' : ''} in this workspace.
-              {emailIssueCount > 0 && (
-                <strong style={{ color: '#c0392b' }}> {emailIssueCount} have a client email on file but no confirmation ever recorded as sent.</strong>
-              )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+              <select value={emailDays} onChange={e => setEmailDays(Number(e.target.value))} aria-label="Period"
+                style={{ height: 32, border: '1px solid var(--border)', borderRadius: 4, padding: '0 8px', background: 'var(--white)', fontSize: 13 }}>
+                <option value={30}>Last 30 days</option>
+                <option value={90}>Last 3 months</option>
+                <option value={180}>Last 6 months</option>
+              </select>
+              <div style={{ fontSize: 13, color: 'var(--muted)', flex: 1 }}>
+                {emailDiagLoading ? 'Loading…' : <>
+                  {emailActivities.length} session{emailActivities.length !== 1 ? 's' : ''} scheduled
+                  {emailDays === 30 ? ' in the last 30 days' : emailDays === 90 ? ' in the last 3 months' : ' in the last 6 months'} or upcoming, newest first.
+                  {emailDiag?.truncated && <> Showing the first {emailActivities.length} only — pick a shorter period to see older ones.</>}
+                  {emailIssueCount > 0 && (
+                    <strong style={{ color: '#c0392b' }}> {emailIssueCount} need a look: a confirmation was due but none was recorded.</strong>
+                  )}
+                </>}
+              </div>
             </div>
             {emailActivities.length === 0 ? (
-              <div style={{ color: 'var(--muted)', fontSize: 13 }}>No sessions scheduled yet.</div>
+              <div style={{ color: 'var(--muted)', fontSize: 13 }}>No sessions in this period.</div>
             ) : (
               <div style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -507,7 +524,6 @@ export default function AdminWorkspace() {
                   </thead>
                   <tbody>
                     {emailActivities.map((a: any, i: number) => {
-                      const noConfirmation = a.client_email && a.status !== 'cancelled' && !a.confirmation_sent_at
                       const responseLabel =
                         a.rsvp_method === 'google_calendar'
                           ? `${a.client_rsvp_status === 'accepted' ? 'Accepted' : a.client_rsvp_status === 'declined' ? 'Declined' : a.client_rsvp_status === 'tentative' ? 'Tentative' : 'Needs action'} · Google Calendar`
@@ -540,10 +556,14 @@ export default function AdminWorkspace() {
                                 <span style={{ color: '#2e7d4f' }}>{fmtDT(a.confirmation_sent_at)}</span>
                               ) : a.status === 'cancelled' ? (
                                 <span style={{ color: 'var(--muted)' }}>— cancelled</span>
-                              ) : a.client_email ? (
-                                <span className="pill pill-red" style={{ fontSize: 11 }}>Not sent</span>
-                              ) : (
+                              ) : !a.client_email ? (
                                 <span style={{ color: 'var(--muted)' }}>no client email</span>
+                              ) : a.entered_after_start ? (
+                                <span style={{ color: 'var(--muted)', fontSize: 12 }} title="Entered after the session had already started — no emails are sent for past sessions">Not needed · entered after session</span>
+                              ) : a.is_series_repeat ? (
+                                <span style={{ color: 'var(--muted)', fontSize: 12 }} title="Repeats in a series are confirmed once, with the first session">Covered by first in series</span>
+                              ) : (
+                                <span className="pill pill-red" style={{ fontSize: 11 }}>Not sent</span>
                               )}
                             </td>
                             <td style={{ padding: '9px 14px', whiteSpace: 'nowrap' }}>
@@ -568,7 +588,11 @@ export default function AdminWorkspace() {
                                     {expandedEmailRow === a.id ? 'Hide log' : `Email log (${a.emails.length})`}
                                   </button>
                                 )}
-                                {a.client_email && (
+                                {a.client_email && a.is_past && (
+                                  <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}
+                                    title="Session emails are never sent after the session start time">Session over · no emails</span>
+                                )}
+                                {a.client_email && !a.is_past && (
                                   <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                                     <select
                                       value={resendCategory[a.id] || 'confirmation'}

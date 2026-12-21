@@ -8,6 +8,8 @@ import { DeclineRescheduleModal } from '../../components/DeclineRescheduleModal'
 import { ActivityStatusMenu, statusChangedLabel } from '../../components/ActivityStatusMenu'
 import { apiErrorMessage } from '../../lib/apiError'
 import { useAuthStore } from '../../store/auth'
+import PastSessionsPrompt from '../../components/PastSessionsPrompt'
+import PastSessionNote, { isPastLocal, type PastStatus } from '../../components/PastSessionNote'
 import {
   CalendarDays, MapPin, User, Clock, ChevronRight, ChevronLeft, Mail, CheckCircle2, Circle, XCircle,
 } from 'lucide-react'
@@ -100,6 +102,9 @@ function ActivityFormModal({
     notes:         initial?.notes         || '',
   })
   const [sendConfirmation, setSendConfirmation] = useState(!isEdit)
+  const [pastStatus, setPastStatus] = useState<PastStatus>('completed')
+  const isPast = !isEdit && isPastLocal(form.start_at)
+  const confirmOn = sendConfirmation && !isPast
   const [sendUpdate, setSendUpdate] = useState(true)
   const [emailTemplateId, setEmailTemplateId] = useState('')
   const [saving, setSaving] = useState(false)
@@ -116,8 +121,8 @@ function ActivityFormModal({
         await activitiesApi.patch(initial.id, { ...payload, send_update: sendUpdate, email_template_id: emailTemplateId })
         onSaved()
       } else {
-        await activitiesApi.create({ ...payload, send_confirmation: sendConfirmation, email_template_id: emailTemplateId })
-        onSaved(sendConfirmation)
+        await activitiesApi.create({ ...payload, ...(isPast ? { status: pastStatus } : {}), send_confirmation: confirmOn, email_template_id: emailTemplateId })
+        onSaved(confirmOn)
       }
     } catch { } finally { setSaving(false) }
   }
@@ -222,7 +227,8 @@ function ActivityFormModal({
         <textarea className="ftextarea" rows={2} value={form.notes} onChange={e => set('notes', e.target.value)} />
       </div>
 
-      {!isEdit && (
+      {isPast && <div style={{ marginTop: 16 }}><PastSessionNote value={pastStatus} onChange={setPastStatus} /></div>}
+      {!isEdit && !isPast && (
         <div style={{
           marginTop: 16, padding: '12px 14px',
           background: 'var(--paper)', border: '1px solid var(--border)',
@@ -243,13 +249,13 @@ function ActivityFormModal({
           </label>
         </div>
       )}
-      {!isEdit && sendConfirmation && genericTemplates.length > 0 && confirmationTemplates.length === 0 && (
+      {!isEdit && confirmOn && genericTemplates.length > 0 && confirmationTemplates.length === 0 && (
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
           No saved template is assigned to Booking Confirmation yet — open Settings → Generic Templates,
           edit (or create) one, and assign it to "Booking Confirmation" to make it selectable here.
         </div>
       )}
-      {!isEdit && sendConfirmation && confirmationTemplates.length > 0 && (
+      {!isEdit && confirmOn && confirmationTemplates.length > 0 && (
         <div className="fgroup" style={{ marginTop: 10 }}>
           <label className="flabel">Email template</label>
           <select className="fselect" value={emailTemplateId} onChange={e => setEmailTemplateId(e.target.value)}>
@@ -670,6 +676,7 @@ export default function Activities() {
       />
 
       <div className="page-body">
+        <PastSessionsPrompt />
         {/* Status tabs */}
         <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '1px solid var(--border)' }}>
           {STATUS_TABS.map(tab => (

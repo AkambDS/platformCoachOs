@@ -87,7 +87,7 @@ class ActivityViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == "destroy":
             return [IsAssistantOrAbove(), require_tab("activities", "delete")()]
-        if self.action in ("create", "update", "partial_update", "mark_missed", "cancel", "confirm_reschedule", "decline_reschedule"):
+        if self.action in ("create", "update", "partial_update", "mark_missed", "cancel", "confirm_reschedule", "decline_reschedule", "bulk_status"):
             return [IsAssistantOrAbove(), require_tab("activities", "edit")()]
         return [IsAssistantOrAbove(), require_tab("activities", "view")()]
 
@@ -144,6 +144,50 @@ class ActivityViewSet(viewsets.ModelViewSet):
         from tasks.calendar import sync_to_google_calendar
         sync_to_google_calendar.delay(str(instance.id), "delete")
         instance.delete()
+
+    # ── Past sessions still "Scheduled" ────────────────────────────────────────
+    # Sessions whose start time has passed but nobody marked Completed / Missed. They
+    # skew reports (attended sessions, no-show rate) and look like upcoming work. The
+    # Dashboard / Activities page show a prompt from `needs-update`, and the coach
+    # resolves them with `bulk-status`. Scoped by get_queryset(), so a coach only ever
+    # sees / changes their own sessions; the owner sees the whole workspace.
+    # Pending client move requests ("rescheduled") are left to their own flow.
+    _PAST_LIMIT = 200
+
+    def _past_scheduled(self):
+        from django.utils import timezone
+        return (self.get_queryset()
+                .filter(status=Activity.Status.SCHEDULED, start_at__lt=timezone.now())
+                .order_by("-start_at"))
+
+    @action(detail=False, methods=["get"], url_path="needs-update")
+    def needs_update(self, request):
+        """GET /api/activities/needs-update/ → {count, results[]} (results capped at 200)."""
+        qs = self._past_scheduled()
+        return Response({
+            "count": qs.count(),
+            "results": ActivitySerializer(qs[:self._PAST_LIMIT], many=True, context={"request": request}).data,
+        })
+
+    @action(detail=False, methods=["post"], url_path="bulk-status")
+    def bulk_status(self, request):
+        """POST /api/activities/bulk-status/ {"ids": [...], "status": "completed"|"missed"}
+        Only touches the caller's own past sessions that are still Scheduled; anything
+        else in `ids` is silently skipped. Sends no email (status-only change) and
+        records edit history like a normal status change."""
+        new_status = request.data.get("status")
+        ids = request.data.get("ids") or []
+        if new_status not in (Activity.Status.COMPLETED, Activity.Status.MISSED):
+            return Response({"detail": "status must be 'completed' or 'missed'."}, status=400)
+        if not isinstance(ids, list) or not ids or len(ids) > self._PAST_LIMIT:
+            return Response({"detail": f"Send 1–{self._PAST_LIMIT} session ids."}, status=400)
+        updated = 0
+        for activity in self._past_scheduled().filter(id__in=[str(i) for i in ids]):
+            activity.status = new_status
+            activity._append_edit(request.user, {"status": [Activity.Status.SCHEDULED, new_status]})
+            activity.save(update_fields=["status", "edit_history", "updated_at"])
+            updated += 1
+        return Response({"updated": updated})
 
     @action(detail=True, methods=["post"], url_path="missed")
     def mark_missed(self, request, pk=None):
