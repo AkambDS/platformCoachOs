@@ -7,6 +7,7 @@ import {
   Receipt, BookOpen, BarChart3, Settings, LogOut,
   MessageSquarePlus, Building2, KeyRound, Bell, UserCog, Mail, UserCheck, FolderUp,
 } from 'lucide-react'
+import { SCHEDULING_V2, SCHEDULE_PATH } from '../../constants/features'
 
 type NavItem =
   | { section: string; roles?: string[] }
@@ -21,8 +22,9 @@ const COACH_NAV: NavItem[] = [
   { to: '/dashboard',  Icon: LayoutDashboard,  label: 'Dashboard',  tour: 'dashboard'  },
   { to: '/clients',    Icon: Users,             label: 'Clients',    tab: 'clients',    tour: 'clients'    },
   { to: '/pipeline',   Icon: Kanban,            label: 'Pipeline',   tab: 'pipeline',   tour: 'pipeline' },
-  { section: 'Schedule' },
-  { to: '/calendar',   Icon: CalendarDays,      label: 'Calendar',   tab: 'activities'  },
+  // Scheduling v2: section becomes "Sessions" and Calendar becomes "Schedule" (design §1a).
+  { section: SCHEDULING_V2 ? 'Sessions' : 'Schedule' },
+  { to: SCHEDULE_PATH, Icon: CalendarDays,      label: SCHEDULING_V2 ? 'Schedule' : 'Calendar', tab: 'activities'  },
   { to: '/activities', Icon: CheckSquare,       label: 'Activities', tab: 'activities', tour: 'activities' },
   { section: 'Finance' },
   { to: '/invoices',   Icon: Receipt,           label: 'Invoices',   tab: 'invoices',   tour: 'invoices'   },

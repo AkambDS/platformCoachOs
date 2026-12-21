@@ -5,6 +5,36 @@ import AppShell from '../../components/layout/AppShell'
 import { PageHeader, Modal, useToast } from '../../components/ui'
 import { useAuthStore } from '../../store/auth'
 import { Mail, Plus, Pencil, Trash2, ShieldCheck, Phone } from 'lucide-react'
+import { SCHEDULING_V2 } from '../../constants/features'
+
+// Scheduling v2 preview (design §9): shows where the new "Scheduling" permission will sit.
+// Read-only — the backend has no "scheduling" key yet (it ignores unknown keys on save),
+// so ticking it here would silently not save. Shows the planned role defaults instead.
+const SCHEDULING_DEFAULTS: Record<string, { view: boolean; edit: boolean; delete: boolean }> = {
+  coach:     { view: true,  edit: true,  delete: true  },
+  assistant: { view: true,  edit: false, delete: false },
+  limited:   { view: false, edit: false, delete: false },
+}
+function SchedulingPreviewRow({ role }: { role: string }) {
+  const d = SCHEDULING_DEFAULTS[role] || SCHEDULING_DEFAULTS.limited
+  return (
+    <tr style={{ background: '#fffaf0' }}>
+      <td style={{ fontWeight: 500 }}>
+        Scheduling
+        <span className="pill pill-gold" style={{ marginLeft: 8 }}>Preview</span>
+        <div style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 400, marginTop: 2 }}>
+          Open times, invitations, session types. Planned default for this role — editable once saved by the backend.
+        </div>
+      </td>
+      {(['view', 'edit', 'delete'] as const).map(f => (
+        <td key={f} style={{ textAlign: 'center' }}>
+          <input type="checkbox" checked={d[f]} disabled readOnly aria-label={`Scheduling ${f} (preview)`}
+            style={{ width: 16, height: 16, accentColor: 'var(--gold)' }} />
+        </td>
+      ))}
+    </tr>
+  )
+}
 
 const ROLE_LABELS: Record<string, string> = {
   business_owner: 'Business Owner',
@@ -157,6 +187,7 @@ function PermissionsModal({ member, onClose }: { member: any; onClose: () => voi
                   ))}
                 </tr>
               ))}
+              {SCHEDULING_V2 && <SchedulingPreviewRow role={member.role} />}
             </tbody>
           </table>
         </>

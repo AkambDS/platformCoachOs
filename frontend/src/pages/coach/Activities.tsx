@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { SCHEDULE_PATH } from '../../constants/features'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { activitiesApi, clientsApi, settingsApi } from '../../api/client'
@@ -665,7 +666,7 @@ export default function Activities() {
         subtitle="All scheduled and past sessions"
         action={
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn btn-outline" onClick={() => navigate('/calendar')}>
+            <button className="btn btn-outline" onClick={() => navigate(SCHEDULE_PATH)}>
               <CalendarDays size={13} /> Calendar view
             </button>
             <button className="btn btn-dark" onClick={() => setShowForm(true)}>

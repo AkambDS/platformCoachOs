@@ -1,4 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
+import ScheduleTabs from './schedule/ScheduleTabs'
+import { ScheduleSidePanels } from './schedule/SchedulePanels'
+import InviteClientsDialog from './schedule/InviteClientsDialog'
+import { SCHEDULING_V2 } from '../../constants/features'
 import FullCalendar from '@fullcalendar/react'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -1071,6 +1075,7 @@ export default function Calendar() {
   const [range, setRange]             = useState<{ start: string; end: string }>({ start: '', end: '' })
 
   const [showNew,       setShowNew]       = useState(false)
+  const [showInvite,    setShowInvite]    = useState(false)
   const [newStart,      setNewStart]      = useState('')
   const [selectedAct,   setSelectedAct]   = useState<any>(null)
   const [editingAct,    setEditingAct]    = useState<any>(null)
@@ -1184,6 +1189,8 @@ export default function Calendar() {
     <AppShell>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
 
+        {SCHEDULING_V2 && <ScheduleTabs />}
+
         {/* ── Custom Header ── */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1232,6 +1239,10 @@ export default function Calendar() {
                 </button>
               ))}
             </div>
+            {/* Invite clients (Scheduling v2 preview, design §5.1) */}
+            {SCHEDULING_V2 && (
+              <button className="btn btn-outline btn-sm" onClick={() => setShowInvite(true)}>Invite clients</button>
+            )}
             {/* + Activity */}
             <button
               onClick={() => { setNewStart(''); setShowNew(true) }}
@@ -1246,7 +1257,7 @@ export default function Calendar() {
         </div>
 
         {/* ── Body: calendar + sidebar ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: SCHEDULING_V2 ? '1fr 260px' : '1fr 220px', flex: 1, minHeight: 0, overflow: 'hidden' }}>
 
           {/* ── Calendar ── */}
           <div style={{ overflowY: 'auto', borderRight: '1px solid var(--border)', background: '#fff' }}>
@@ -1404,6 +1415,8 @@ export default function Calendar() {
           {/* ── Right Sidebar ── */}
           <div style={{ overflowY: 'auto', background: '#f7f5f2', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
 
+            {SCHEDULING_V2 && <ScheduleSidePanels />}
+
             {/* Mini calendar */}
             <div style={{ background: '#fff', border: '1px solid var(--border)', borderRadius: 8, padding: '14px 14px' }}>
               <MiniCalendar currentDate={currentDate} onNavigate={handleMiniNav} />
@@ -1526,6 +1539,7 @@ export default function Calendar() {
           </Modal>
         )
       })()}
+      {showInvite && <InviteClientsDialog onClose={() => setShowInvite(false)} onSent={t => showToast(t)} />}
       {toastEl}
     </AppShell>
   )

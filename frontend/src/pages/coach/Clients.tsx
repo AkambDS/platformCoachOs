@@ -5,6 +5,8 @@ import { clientsApi, settingsApi, pipelineApi } from '../../api/client'
 import AppShell from '../../components/layout/AppShell'
 import { EmptyState, useToast, Modal } from '../../components/ui'
 import { useAuthStore } from '../../store/auth'
+import { SCHEDULING_V2 } from '../../constants/features'
+import { usePreviewStore } from './schedule/previewStore'
 
 const AVATAR_COLS = ['c1', 'c2', 'c3', 'c4', 'c5']
 const NO_CHANGE = '__no_change__'
@@ -30,6 +32,8 @@ export default function Clients() {
   const queryClient = useQueryClient()
   const { show: toast, el: toastEl } = useToast()
   const [search, setSearch] = useState('')
+  // Scheduling v2 preview: clients set to "Only times you choose" (client page → Availability).
+  const clientSched = usePreviewStore(s => s.clientSched)
   const [sortBy, setSortBy] = useState<'recent' | 'first_name' | 'last_name'>('recent')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedTag, setSelectedTag] = useState<string>('')
@@ -648,6 +652,7 @@ export default function Clients() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ fontWeight: 600, fontSize: 13 }}>{c.first_name} {c.last_name}</span>
                           {c.portal_access && <span className="pill pill-blue">Portal</span>}
+                          {SCHEDULING_V2 && clientSched[c.id]?.mode === 'own' && <span className="pill pill-gold" title="Picks only from times set for this client">Own times</span>}
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--muted)' }}>
                           {c.company

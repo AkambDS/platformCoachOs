@@ -1,4 +1,5 @@
 import { driver } from 'driver.js'
+import { SCHEDULE_PATH } from '../constants/features'
 import 'driver.js/dist/driver.css'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../store/auth'
@@ -51,7 +52,7 @@ const STEPS: TourStep[] = [
     description: 'Track prospects from first contact to active client on a drag-and-drop kanban board, with a full audit trail of every stage change.',
   },
   {
-    path: '/calendar', element: '[data-tour="activities"]',
+    path: SCHEDULE_PATH, element: '[data-tour="activities"]',
     title: 'Calendar & Activities',
     description: 'Schedule sessions and calls, set up recurring series, and sync two-way with Google Calendar. Confirmation and reminder emails go out automatically.',
   },

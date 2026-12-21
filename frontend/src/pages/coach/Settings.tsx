@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import SessionTypesTab from './schedule/SessionTypesTab'
+import { SCHEDULING_V2 } from '../../constants/features'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, authApi, settingsApi, invoicesApi, auditApi } from '../../api/client'
 import AppShell from '../../components/layout/AppShell'
@@ -3208,6 +3210,8 @@ export default function Settings() {
     { key: 'Profile',          icon: <User size={13} />,         ownerOnly: false },
     { key: 'Pipeline',         icon: <Kanban size={13} />,       ownerOnly: true  },
     { key: 'Activity Types',   icon: <CalendarDays size={13} />, ownerOnly: true  },
+    // Scheduling v2 preview (design §5.4): session types. Only when the build switch is on.
+    ...(SCHEDULING_V2 ? [{ key: 'Scheduling', icon: <CalendarDays size={13} />, ownerOnly: true }] : []),
     { key: 'Affiliation',      icon: <Building2 size={13} />,    ownerOnly: true  },
     { key: 'Client Statuses',  icon: <Plus size={13} />,         ownerOnly: true  },
     { key: 'Lead Sources',     icon: <Plus size={13} />,         ownerOnly: true  },
@@ -3248,6 +3252,7 @@ export default function Settings() {
         {tab === 'Profile'        && <ProfileTab />}
         {tab === 'Pipeline'       && isOwner && <PipelineTab />}
         {tab === 'Activity Types'  && isOwner && <ActivityTypesTab />}
+        {tab === 'Scheduling'      && isOwner && SCHEDULING_V2 && <SessionTypesTab />}
         {tab === 'Affiliation'     && isOwner && <AffiliationsTab />}
         {tab === 'Client Statuses' && isOwner && <ClientStatusesTab />}
         {tab === 'Lead Sources'    && isOwner && <LeadSourcesTab />}

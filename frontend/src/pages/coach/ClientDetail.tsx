@@ -13,6 +13,8 @@ import { apiErrorMessage } from '../../lib/apiError'
 import MultiSelect from '../../components/MultiSelect'
 import StepBar from '../../components/StepBar'
 import ContactFields from '../../components/ContactFields'
+import { SCHEDULING_V2 } from '../../constants/features'
+import ClientAvailabilityTab from './schedule/ClientAvailabilityTab'
 import PastSessionNote, { isPastLocal, type PastStatus } from '../../components/PastSessionNote'
 
 const GOAL_STATUSES  = ['active','completed','paused']
@@ -1797,7 +1799,7 @@ function PortalPermissionsPanel({ client, onSaved }: { client: any; onSaved: (ms
   )
 }
 
-const TABS = ['Overview', 'Goals', 'Activities', 'Notes', 'Files', 'Invoices', 'Client Communication', 'Coach Availability', 'Portal Permissions']
+const TABS = ['Overview', 'Goals', 'Activities', 'Notes', 'Files', 'Invoices', 'Client Communication', SCHEDULING_V2 ? 'Availability' : 'Coach Availability', 'Portal Permissions']
 const WEEKDAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 const NOTE_TYPES = [
@@ -3412,6 +3414,11 @@ export default function ClientDetail() {
 
         {tab === 'Coach Availability' && (
           <CoachAvailabilityPanel clientId={id!} />
+        )}
+
+        {tab === 'Availability' && client && (
+          <ClientAvailabilityTab clientId={id!} firstName={client.first_name} fullName={`${client.first_name} ${client.last_name}`}
+            portalAccess={!!client.portal_access} />
         )}
 
         {tab === 'Portal Permissions' && client && (

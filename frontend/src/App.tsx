@@ -21,6 +21,9 @@ import Pipeline  from "./pages/coach/Pipeline"
 import NewDeal   from "./pages/coach/NewDeal"
 import Calendar    from "./pages/coach/Calendar"
 import Activities  from "./pages/coach/Activities"
+import InvitationsPage from "./pages/coach/schedule/InvitationsPage"
+import AvailabilityPage from "./pages/coach/schedule/AvailabilityPage"
+import { SCHEDULING_V2 } from "./constants/features"
 import Invoices      from "./pages/coach/Invoices"
 import NewInvoice    from "./pages/coach/NewInvoice"
 import InvoiceDetail from "./pages/coach/InvoiceDetail"
@@ -129,7 +132,20 @@ export default function App() {
           <Route path="/clients/:id"   element={<PrivateRoute><TabRoute tab="clients"><ClientDetail /></TabRoute></PrivateRoute>} />
           <Route path="/pipeline"      element={<PrivateRoute><TabRoute tab="pipeline"><Pipeline /></TabRoute></PrivateRoute>} />
           <Route path="/pipeline/new"  element={<PrivateRoute><TabRoute tab="pipeline"><NewDeal /></TabRoute></PrivateRoute>} />
-          <Route path="/calendar"      element={<PrivateRoute><TabRoute tab="activities"><Calendar /></TabRoute></PrivateRoute>} />
+          {SCHEDULING_V2 ? (
+            <>
+              {/* Scheduling v2 preview (design_coach_availability_v2.md §1a): /calendar → /schedule */}
+              <Route path="/calendar"              element={<Navigate to="/schedule" replace />} />
+              <Route path="/schedule"              element={<PrivateRoute><TabRoute tab="activities"><Calendar /></TabRoute></PrivateRoute>} />
+              <Route path="/schedule/availability" element={<PrivateRoute><TabRoute tab="activities"><AvailabilityPage /></TabRoute></PrivateRoute>} />
+              <Route path="/schedule/invitations"  element={<PrivateRoute><TabRoute tab="activities"><InvitationsPage /></TabRoute></PrivateRoute>} />
+            </>
+          ) : (
+            <>
+              <Route path="/calendar"      element={<PrivateRoute><TabRoute tab="activities"><Calendar /></TabRoute></PrivateRoute>} />
+              <Route path="/schedule/*"    element={<Navigate to="/calendar" replace />} />
+            </>
+          )}
           <Route path="/activities"    element={<PrivateRoute><TabRoute tab="activities"><Activities /></TabRoute></PrivateRoute>} />
           <Route path="/invoices"          element={<PrivateRoute><TabRoute tab="invoices"><Invoices /></TabRoute></PrivateRoute>} />
           <Route path="/invoices/new"      element={<PrivateRoute><TabRoute tab="invoices"><NewInvoice /></TabRoute></PrivateRoute>} />

@@ -1,9 +1,10 @@
 import { NavLink } from 'react-router-dom'
+import { SCHEDULE_PATH } from '../../constants/features'
 
 const TABS = [
   { to: '/clients',    label: 'Clients'   },
   { to: '/pipeline',   label: 'Pipeline'  },
-  { to: '/calendar',   label: 'Schedule'  },
+  { to: SCHEDULE_PATH, label: 'Schedule'  },
   { to: '/activities', label: 'Activities'},
   { to: '/invoices',   label: 'Invoices'  },
   { to: '/library',    label: 'Library'   },
