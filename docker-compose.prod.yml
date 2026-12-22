@@ -130,6 +130,10 @@ services:
       dockerfile: Dockerfile.prod
       args:
         VITE_API_BASE_URL: ""
+        # Scheduling v2 UI preview ON in prod (decided 2026-12-22). Sample data only, nothing
+        # saved, until its backend lands. Set to "false" (or remove) and rebuild the frontend
+        # to hide it again.
+        VITE_SCHEDULING_V2: "true"
     volumes:
       - frontdist:/app/dist
     restart: "no"

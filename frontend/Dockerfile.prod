@@ -5,6 +5,9 @@ RUN npm ci
 COPY . .
 ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+# Feature switches (frontend/src/constants/features.ts), baked in at build time
+ARG VITE_SCHEDULING_V2=""
+ENV VITE_SCHEDULING_V2=$VITE_SCHEDULING_V2
 RUN npm run build
 
 # Minimal image — copies built dist into the shared volume on startup
