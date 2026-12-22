@@ -35,3 +35,6 @@ new_features.md
 # ops/deploy.sh state (last deployed commit, image backups)
 .deploy_state_*
 .deploy_backup_*
+
+# database dumps (ops/backup_db.sh) — contain customer data, never commit
+backups/

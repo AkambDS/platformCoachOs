@@ -175,10 +175,15 @@ docker compose -f docker-compose.prod.yml up -d --build backend celery celery-be
 ```
 
 ### Backup database
+Prod data lives in **AWS RDS**. The `db` container is unused and empty, so never dump it.
 ```bash
-docker compose -f docker-compose.prod.yml exec db \
-  pg_dump -U coachos coachos > backup_$(date +%Y%m%d).sql
+make backup        # ops/backup_db.sh: pg_dump of RDS → backups/coachos_prod_<time>.dump (keeps 7)
 ```
+Main safety net: RDS automated backups (console → RDS → coachos-db → Maintenance & backups),
+plus a manual **RDS snapshot before any deploy with migrations**. Copy an important `.dump` off the
+server, e.g. `scp ubuntu@<ec2>:~/platformCoachOs/backups/<file>.dump .`.
+The restore command is in the header of `ops/backup_db.sh`. It is destructive, so never point it
+at prod casually.
 
 ### View logs
 ```bash

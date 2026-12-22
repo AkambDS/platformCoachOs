@@ -200,10 +200,10 @@ if [ $B -eq 1 ]; then
     # In the freshly built image, without touching the live containers. DB-free tests
     # only — prod has no test database.
     $DC run --rm --no-deps -T --entrypoint "" backend \
-      pytest -q -p no:cacheprovider test_deploy_regression.py -m "not django_db" \
+      pytest -q -p no:cacheprovider test_deploy_regression.py test_beat_watchdog.py -m "not django_db" \
       || die "regression tests failed in the new image — nothing live was changed. Old images are still running."
   else
-    $DC exec -T "$BACKEND" pytest -q -p no:cacheprovider test_deploy_regression.py test_activity_validation.py test_tenant_isolation.py \
+    $DC exec -T "$BACKEND" pytest -q -p no:cacheprovider test_deploy_regression.py test_activity_validation.py test_tenant_isolation.py test_beat_watchdog.py \
       || die "regression tests failed — fix before deploying"
   fi
   green "  regression tests passed"

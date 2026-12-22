@@ -61,8 +61,8 @@ Django ──▶ S3 (files, media)
   Postgres** (`coachos-db…us-east-1.rds.amazonaws.com`, db `coachos`) for
   data, one domain (`coachos.rass-consulting.com`). Prod `DATABASE_URL` points
   at RDS — the `db` service in `docker-compose.prod.yml` is **unused and
-  empty** in prod, and `make backup` dumps that empty container, not RDS
-  (verified 2026-10-08). No per-tenant infrastructure; isolation is entirely
+  empty** in prod (verified 2026-10-08). `make backup` used to dump that empty
+  container; since 2026-12-21 it runs `ops/backup_db.sh`, which dumps RDS itself. No per-tenant infrastructure; isolation is entirely
   application/data-layer.
 - **Frontend:** React 18 + TypeScript + Vite, Zustand (auth store),
   React Query, Tailwind, FullCalendar, Recharts.

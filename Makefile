@@ -103,8 +103,9 @@ createsuperuser:
 
 # ── Database backup ───────────────────────────────────────────────────────────
 
+# Dumps the database the app really uses (RDS in prod; see ops/backup_db.sh). The old target
+# dumped the `db` container, which is empty in prod, so its "backups" had no data.
 backup:
-	$(COMPOSE) exec db pg_dump -U coachos coachos | gzip > backup_$(shell date +%Y%m%d_%H%M%S).sql.gz
-	@echo "Backup saved."
+	ops/backup_db.sh prod
 
 .PHONY: reload-nginx status up down restart deploy deploy-plan deploy-safe health rollback logs logs-api logs-celery logs-nginx logs-all shell migrate createsuperuser backup

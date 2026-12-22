@@ -96,7 +96,15 @@ services:
     command: >
       celery -A config beat
         --loglevel=info
-        --scheduler django_celery_beat.schedulers:DatabaseScheduler
+        --scheduler config.beat:WatchedDatabaseScheduler
+    # Unhealthy when the scheduler hasn't ticked for 3 min (it ticks every <=5 s). After 5 min
+    # its own watchdog exits and `restart: always` brings it back (config/beat.py).
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/celery-beat-heartbeat -mmin -3 | grep -q ."]
+      interval: 60s
+      timeout: 10s
+      retries: 2
+      start_period: 120s
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

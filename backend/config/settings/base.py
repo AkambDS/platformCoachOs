@@ -103,7 +103,17 @@ DATABASES = {
         default="postgresql://postgres:postgres@localhost:5432/coachos"
     )
 }
-DATABASES["default"]["OPTIONS"] = {"connect_timeout": 10}
+# TCP keepalives: a connection whose other end has silently gone away (RDS failover or
+# maintenance, network drop) raises an error within ~2 min (60 s idle + 5 × 10 s probes)
+# instead of blocking forever. Incident 2026-12-17: celery-beat froze for 4 days, most
+# likely on exactly that. config/beat.py's watchdog is the second line of defence.
+DATABASES["default"]["OPTIONS"] = {
+    "connect_timeout": 10,
+    "keepalives": 1,
+    "keepalives_idle": 60,
+    "keepalives_interval": 10,
+    "keepalives_count": 5,
+}
 
 _REDIS_URL = env("REDIS_URL", default="")
 if _REDIS_URL:
@@ -305,7 +315,8 @@ CELERY_TIMEZONE        = "UTC"
 # SESSION_REMINDER_HOURS=24,1 in backend/.env — no code or DB change needed.
 SESSION_REMINDER_HOURS = env.list("SESSION_REMINDER_HOURS", cast=int, default=[24])
 
-CELERY_BEAT_SCHEDULER  = "django_celery_beat.schedulers:DatabaseScheduler"
+# DatabaseScheduler + freeze watchdog/heartbeat (config/beat.py)
+CELERY_BEAT_SCHEDULER  = "config.beat:WatchedDatabaseScheduler"
 
 from celery.schedules import crontab
 CELERY_BEAT_SCHEDULE = {

@@ -102,8 +102,10 @@ echo "$out" | grep -vE '^time=|djstripe|^INFOS:|^System check|^\?: |HINT|^$'
 [ $rc -ne 0 ] && { red "  ❌ deploy_check failed (exit $rc)"; HARD_FAIL=1; }
 
 # ── 4. Logs (warnings) ──────────────────────────────────────────────────────
+# "BACKEND errors" skips gunicorn access-log lines with a 1xx–4xx status: they only matched
+# because a URL contained a word like /errors/. 5xx access lines are in "BACKEND 500s".
 BLOGS="$(logs $BACKEND)"
-scan "BACKEND errors"   "$(echo "$BLOGS" | grep -iE 'error|exception|traceback|critical' | grep -viE 'djstripe|STRIPE_|\[entrypoint\] Starting|--error-logfile' | tail -30)"
+scan "BACKEND errors"   "$(echo "$BLOGS" | grep -iE 'error|exception|traceback|critical' | grep -viE 'djstripe|STRIPE_|\[entrypoint\] Starting|--error-logfile' | grep -vE '" [1-4][0-9]{2} [0-9-]+ "' | tail -30)"
 scan "BACKEND 500s"     "$(echo "$BLOGS" | grep -E '" 5[0-9][0-9] ' | tail -20)"
 scan "CELERY errors"    "$(logs $CELERY | grep -vE '\| +\. tasks\.' | grep -iE 'error|critical|traceback|failed|VersionMismatch' | tail -30)"
 hdr "CELERY succeeded (last 10)"
